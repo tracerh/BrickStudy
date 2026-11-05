@@ -230,7 +230,7 @@ fun SettingsScreen(nav: NavHostController) {
                 OutlinedButton(enabled = rooted == true, onClick = {
                     scope.launch {
                         withContext(Dispatchers.IO) { Lockdown.grantSelf(ctx) }
-                        message = "已授予权限，并关闭了小米对本应用的后台限制"
+                        message = Lockdown.grantDescription()
                     }
                 }) { Text("一键授权（Root）") }
                 OutlinedButton(enabled = rooted == true && !locked, onClick = {
