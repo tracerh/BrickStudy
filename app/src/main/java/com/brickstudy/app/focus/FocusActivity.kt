@@ -29,7 +29,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -112,6 +114,12 @@ class FocusActivity : ComponentActivity() {
         } else {
             @Suppress("DEPRECATION")
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        }
+        // 让场景画面铺满挖孔/刘海区域（Pixel 的前摄挖孔），内容用 displayCutout 内边距避开
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideBars()
@@ -281,7 +289,10 @@ private fun FocusScreen(onLeave: () -> Unit) {
                             interactionSource = remember { MutableInteractionSource() }, indication = null
                         ) { immersive = false }
                     ) {
-                        MiniTimer(snap, scene, Modifier.align(Alignment.BottomStart).padding(28.dp))
+                        MiniTimer(
+                            snap, scene,
+                            Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(28.dp)
+                        )
                     }
                 }
                 AnimatedVisibility(!immersive, enter = fadeIn(), exit = fadeOut()) {
@@ -332,7 +343,7 @@ private fun FocusScreen(onLeave: () -> Unit) {
 
 @Composable
 private fun Scrim(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color(0xD0000000))) { content() }
+    Box(Modifier.fillMaxSize().background(Color(0xD0000000)).windowInsetsPadding(WindowInsets.displayCutout)) { content() }
 }
 
 private fun phaseStatus(s: Snap) = when {
@@ -364,7 +375,10 @@ private fun FullUi(
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val date = remember(now / 60_000) { SimpleDateFormat("M月d日 EEEE HH:mm", Locale.CHINA).format(Date(now)) }
 
-    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 24.dp, vertical = 22.dp)) {
+    Column(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).imePadding()
+            .padding(horizontal = 24.dp, vertical = 22.dp)
+    ) {
         // —— 顶栏 ——
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

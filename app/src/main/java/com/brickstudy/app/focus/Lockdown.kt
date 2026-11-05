@@ -41,7 +41,22 @@ object Lockdown {
         "com.android.providers.media.module",
         "com.google.android.providers.media.module",
         "com.miui.voip",
+        // 紧急情况相关（Pixel / 原生）
+        "com.android.emergency",
+        "com.google.android.apps.safetyhub",
+        "com.android.cellbroadcastreceiver",
+        "com.google.android.cellbroadcastreceiver",
     )
+
+    /** 小米 / 红米 / POCO */
+    val isXiaomi: Boolean by lazy {
+        listOf(Build.MANUFACTURER, Build.BRAND).any {
+            it.equals("Xiaomi", true) || it.equals("Redmi", true) || it.equals("POCO", true)
+        }
+    }
+
+    /** 来电震动相关的系统设置：原生 Android 13+ 用 ring_vibration_intensity，小米多一个 vibrate_in_silent */
+    private val VIBRATION_KEYS = listOf("vibrate_when_ringing", "ring_vibration_intensity", "vibrate_in_silent")
 
     private const val SUSPEND_MSG = "自习中，这个应用已被暂时锁定"
 
@@ -76,7 +91,7 @@ object Lockdown {
     fun packagesToSuspend(ctx: Context, whitelist: Set<String>): Set<String> =
         launchablePackages(ctx) - allowedForeground(ctx, whitelist) - launcherPackages(ctx)
 
-    /** 用 Root 给自己授予需要的权限，同时关掉小米的后台限制 */
+    /** 用 Root 给自己授予需要的权限，并解除系统对本应用的后台限制 */
     fun grantSelf(ctx: Context): RootShell.Result {
         val p = pkg(ctx)
         val cmds = mutableListOf(
@@ -87,13 +102,22 @@ object Lockdown {
             "appops set $p RUN_IN_BACKGROUND allow",
             "appops set $p RUN_ANY_IN_BACKGROUND allow",
             "appops set $p SCHEDULE_EXACT_ALARM allow",
-            // 小米专用：10008 自启动，10021 后台弹出界面
-            "appops set $p 10008 allow",
-            "appops set $p 10021 allow",
+            // 原生 Android（Pixel）：放进「活跃」待机分组，不被自适应电池限制
+            "am set-standby-bucket $p active",
         )
+        if (isXiaomi) {
+            // 小米专用：10008 自启动，10021 后台弹出界面
+            cmds += "appops set $p 10008 allow"
+            cmds += "appops set $p 10021 allow"
+        }
         if (Build.VERSION.SDK_INT >= 33) cmds += "pm grant $p android.permission.POST_NOTIFICATIONS"
         return RootShell.run(cmds.map { "$it 2>&1; true" })
     }
+
+    /** 给设置页显示的说明 */
+    fun grantDescription(): String =
+        if (isXiaomi) "已授予权限，并关闭了小米的自启动和后台弹窗限制"
+        else "已授予权限，并把本应用设为不受电池优化限制"
 
     /** 进入黑砖模式。返回给用户看的结果说明。 */
     fun apply(ctx: Context): String {
@@ -144,8 +168,7 @@ object Lockdown {
             }
             store.savedRingerMode = am.ringerMode
             store.savedRingVolume = am.getStreamVolume(AudioManager.STREAM_RING)
-            val keys = listOf("vibrate_when_ringing", "vibrate_in_silent")
-            val out = RootShell.run(keys.map { "echo \"$it=\$(settings get system $it)\"" }).out
+            val out = RootShell.run(VIBRATION_KEYS.map { "echo \"$it=\$(settings get system $it)\"" }).out
             store.savedSystemSettings = out.lines().filter { it.contains('=') }.joinToString(";")
         }
 
@@ -182,10 +205,7 @@ object Lockdown {
 
         // 来电只显示不出声不震动
         runCatching { am.ringerMode = AudioManager.RINGER_MODE_SILENT }
-        RootShell.run(
-            "settings put system vibrate_when_ringing 0",
-            "settings put system vibrate_in_silent 0",
-        )
+        RootShell.run(VIBRATION_KEYS.map { "settings put system $it 0 2>&1; true" })
         return if (dndOk) "勿扰已开启：只显示来电，静音不震动" else "勿扰已通过命令开启"
     }
 
