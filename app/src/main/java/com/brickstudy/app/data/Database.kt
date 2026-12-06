@@ -15,8 +15,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** 一道错题。复习状态同时保存两套算法的数据，切换算法时不会丢进度。 */
+@Entity(tableName = "folders")
+data class StudyFolder(@PrimaryKey val name: String)
+
 @Entity(tableName = "mistakes")
 data class Mistake(
+    @androidx.room.ColumnInfo(defaultValue = "''") val folder: String = "",
     @androidx.room.ColumnInfo(defaultValue = "''") val topic: String = "",
     @androidx.room.ColumnInfo(defaultValue = "''") val question: String = "",
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -113,6 +117,13 @@ interface TodoDao {
 
 @Dao
 interface MistakeDao {
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) suspend fun addFolder(folder: StudyFolder): Long
+    @Query("SELECT name FROM folders ORDER BY name") fun folders(): Flow<List<String>>
+    @Query("UPDATE mistakes SET folder = :folder WHERE id IN (:ids)") suspend fun moveChunk(ids: List<Long>, folder: String)
+    @androidx.room.Transaction
+    suspend fun moveToFolder(ids: List<Long>, folder: String) {
+        ids.chunked(500).forEach { moveChunk(it, folder) }
+    }
     @Insert suspend fun insert(m: Mistake): Long
     @Update suspend fun update(m: Mistake)
     @Query("DELETE FROM mistakes WHERE id = :id") suspend fun delete(id: Long)
@@ -170,8 +181,8 @@ interface FocusDao {
 }
 
 @Database(
-    entities = [Mistake::class, ReviewLog::class, FocusSession::class, UnlockLog::class, Todo::class],
-    version = 3,
+    entities = [Mistake::class, ReviewLog::class, FocusSession::class, UnlockLog::class, Todo::class, StudyFolder::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -197,6 +208,11 @@ abstract class AppDatabase : RoomDatabase() {
                     override fun migrate(db: SupportSQLiteDatabase) {
                         db.execSQL("ALTER TABLE mistakes ADD COLUMN topic TEXT NOT NULL DEFAULT ''")
                         db.execSQL("ALTER TABLE mistakes ADD COLUMN question TEXT NOT NULL DEFAULT ''")
+                    }
+                }, object : Migration(3, 4) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE folders (name TEXT NOT NULL PRIMARY KEY)")
+                        db.execSQL("ALTER TABLE mistakes ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
                     }
                 })
                 .build().also { instance = it }

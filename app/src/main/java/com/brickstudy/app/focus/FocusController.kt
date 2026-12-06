@@ -39,7 +39,7 @@ object FocusController {
         companion object {
             /** 把轮数压到总时长不超过上限 */
             fun clamp(focus: Int, brk: Int, rounds: Int): Plan {
-                val f = focus.coerceIn(5, MAX_MINUTES)
+                val f = focus.coerceIn(1, MAX_MINUTES)
                 val b = brk.coerceIn(0, 30)
                 var r = rounds.coerceIn(1, 8)
                 while (r > 1 && f * r + b * (r - 1) > MAX_MINUTES) r--

@@ -83,6 +83,12 @@ fun MistakeListScreen(nav: NavHostController) {
     val ctx = LocalContext.current
     val db = remember { AppDatabase.get(ctx) }
     val all by remember { db.mistakes().observeAll() }.collectAsState(initial = emptyList())
+    val folders by remember { db.mistakes().folders() }.collectAsState(initial = emptyList())
+    var folder by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var choosing by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<Long>()) }
+    var moving by remember { mutableStateOf(false) }
     val subjects = remember { listOf("全部") + Prefs(ctx).subjects }
     var subject by remember { mutableStateOf("全部") }
     var state by remember { mutableStateOf("待复习") }
@@ -94,9 +100,10 @@ fun MistakeListScreen(nav: NavHostController) {
     var week by remember { mutableStateOf(false) }
     var selectedTopic by remember { mutableStateOf<String?>(null) }
     fun label(m: Mistake) = m.topic.ifBlank { "未标知识点" }
-    val weekly = all.filter { (subject == "全部" || it.subject == subject) && (it.createdAt >= since || it.id in hard) }
+    val contents = all.filter { folder == null || it.folder == folder }
+    val weekly = contents.filter { (subject == "全部" || it.subject == subject) && (it.createdAt >= since || it.id in hard) }
 
-    val shown = (if (week && selectedTopic != null) weekly.filter { label(it) == selectedTopic } else all)
+    val shown = (if (week && selectedTopic != null) weekly.filter { label(it) == selectedTopic } else contents)
         .filter { listOf(it.question,it.topic,it.reasonNote,it.keyPoints,it.aiSummary).any { field -> field.contains(search.trim(), true) } }
         .filter { subject == "全部" || it.subject == subject }.filter {
         when (state) {
@@ -108,12 +115,21 @@ fun MistakeListScreen(nav: NavHostController) {
         if (state == "待复习") list.sortedBy { it.nextReviewAt ?: Long.MAX_VALUE } else list
     }
 
+    if (moving) AlertDialog(onDismissRequest = { moving = false }, title = { Text("移到哪个文件夹？") },
+        text = { FolderPicker(db, folders, null, false) { destination ->
+            val ids = selected.toList()
+            moving = false
+            scope.launch {
+                db.mistakes().moveToFolder(ids, destination.orEmpty())
+                selected = emptySet(); choosing = false
+            }
+        } }, confirmButton = { TextButton(onClick = { moving = false }) { Text("取消") } })
     Screen(
         title = "错题本",
         isTab = true,
         fab = {
             ExtendedFloatingActionButton(
-                onClick = { nav.navigate("edit") },
+                onClick = { nav.currentBackStackEntry?.savedStateHandle?.set("newFolder", folder.orEmpty()); nav.navigate("edit") },
                 icon = { Icon(Icons.Filled.Add, null) },
                 text = { Text("拍错题") },
                 containerColor = RedPen, contentColor = Color.White,
@@ -125,6 +141,14 @@ fun MistakeListScreen(nav: NavHostController) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
+                FolderPicker(db, folders, folder, true) {
+                    folder = it; state = "全部"; subject = "全部"; search = ""; selectedTopic = null; selected = emptySet()
+                }
+                TextButton(onClick = { choosing = !choosing; selected = emptySet() }) { Text(if (choosing) "取消选择" else "批量整理") }
+                if (choosing) {
+                    TextButton(onClick = { selected = shown.map { it.id }.toSet() }) { Text("全选当前结果") }
+                    TextButton(enabled = selected.isNotEmpty(), onClick = { moving = true }) { Text("移动选中的 ${selected.size} 题") }
+                }
                 OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text("搜索题干、知识点或笔记") })
                 TextButton(onClick = { week = !week; selectedTopic = null }) { Text(if (week) "收起周报" else "查看近七天薄弱点") }
                 if (week) {
@@ -156,7 +180,13 @@ fun MistakeListScreen(nav: NavHostController) {
                     )
                 }
             }
-            items(shown, key = { it.id }) { m -> MistakeRow(m) { nav.navigate("detail/${m.id}") } }
+            items(shown, key = { it.id }) { m ->
+                fun toggle() { selected = if (m.id in selected) selected - m.id else selected + m.id }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (choosing) androidx.compose.material3.Checkbox(m.id in selected, { toggle() })
+                    MistakeRow(m) { if (choosing) toggle() else nav.navigate("detail/${m.id}") }
+                }
+            }
             item { Spacer(Modifier.height(88.dp)) }
         }
     }
@@ -172,6 +202,8 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
     val prefs = remember { Prefs(ctx) }
 
     var loaded by remember { mutableStateOf<Mistake?>(null) }
+    val folders by remember { db.mistakes().folders() }.collectAsState(initial = emptyList())
+    var folder by remember { mutableStateOf(if (id > 0) "" else nav.previousBackStackEntry?.savedStateHandle?.get<String>("newFolder").orEmpty()) }
     val images = remember { mutableStateListOf<String>() }
     val removed = remember { mutableStateListOf<String>() }
     var subject by remember { mutableStateOf(prefs.subjects.firstOrNull() ?: "数学") }
@@ -196,6 +228,7 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
             careless = m.careless; carelessType = m.carelessType.ifBlank { Prefs.CARELESS_TYPES.first() }
             keyPoints = m.keyPoints; aiSummary = m.aiSummary; inReview = m.inReview
             topic = m.topic; question = m.question
+            folder = m.folder
         }
     }
 
@@ -283,9 +316,10 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
             )
             Gap(8.dp)
             val ai = AiRegistry.provider
+            FolderPicker(db, folders, folder, false) { folder = it.orEmpty() }
             OutlinedTextField(topic, { topic = it }, Modifier.fillMaxWidth(), label = { Text("知识点（用于周报）") })
             OutlinedTextField(question, { question = it }, Modifier.fillMaxWidth(), label = { Text("题干（可搜索）") })
-            if (id <= 0 && images.size == 1) PageImport(images.single(), subject, prefs, db) { nav.popBackStack() }
+            if (id <= 0 && images.size == 1) PageImport(images.single(), subject, folder, prefs, db) { nav.popBackStack() }
             OutlinedButton(
                 enabled = ai.available && images.isNotEmpty() && !busy,
                 onClick = {
@@ -323,7 +357,7 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
                         withContext(Dispatchers.IO) {
                             if (base == null) {
                                 val m = Mistake(
-                                    topic = topic.trim(), question = question.trim(), subject = subject, images = images.joinToString("|"),
+                                    folder = folder, topic = topic.trim(), question = question.trim(), subject = subject, images = images.joinToString("|"),
                                     reasonType = reasonType, reasonNote = reasonNote.trim(),
                                     careless = careless, carelessType = if (careless) carelessType else "",
                                     keyPoints = keyPoints.trim(), aiSummary = aiSummary, inReview = inReview,
@@ -331,7 +365,7 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
                                 db.mistakes().insert(Scheduler.initial(m, algo))
                             } else {
                                 var m = base.copy(
-                                    topic = topic.trim(), question = question.trim(),
+                                    folder = folder, topic = topic.trim(), question = question.trim(),
                                     subject = subject, images = images.joinToString("|"),
                                     reasonType = reasonType, reasonNote = reasonNote.trim(),
                                     careless = careless, carelessType = if (careless) carelessType else "",

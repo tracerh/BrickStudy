@@ -211,12 +211,10 @@ private fun FocusScreen(onLeave: () -> Unit) {
     var snap by remember { mutableStateOf(snapOf(store, System.currentTimeMillis())) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var unlocking by remember { mutableStateOf(false) }
-    var immersive by remember { mutableStateOf(false) }
-    var touchTick by remember { mutableIntStateOf(0) }
     var toast by remember { mutableStateOf("") }
     val finished by FocusController.finished.collectAsState()
     val status by FocusController.status.collectAsState()
-    val imeVisible = WindowInsets.isImeVisible
+
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -229,14 +227,6 @@ private fun FocusScreen(onLeave: () -> Unit) {
     LaunchedEffect(toast) {
         if (toast.isNotEmpty()) { delay(2500); toast = "" }
     }
-    // 30 秒没碰屏幕就自动进入沉浸模式
-    LaunchedEffect(immersive, touchTick, unlocking, imeVisible) {
-        if (!immersive && !unlocking && !imeVisible && snap.active) {
-            delay(30_000)
-            immersive = true
-        }
-    }
-
     var apps by remember { mutableStateOf(emptyList<AppEntry>()) }
     LaunchedEffect(Unit) {
         apps = withContext(Dispatchers.IO) {
@@ -255,11 +245,7 @@ private fun FocusScreen(onLeave: () -> Unit) {
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) { awaitPointerEvent(PointerEventPass.Initial); touchTick++ }
-                }
-            }
+
     ) {
         SceneBackground(Modifier.fillMaxSize())
 
@@ -282,22 +268,9 @@ private fun FocusScreen(onLeave: () -> Unit) {
                 )
             }
             else -> {
-                AnimatedVisibility(immersive, enter = fadeIn(), exit = fadeOut()) {
-                    Box(
-                        Modifier.fillMaxSize().clickable(
-                            interactionSource = remember { MutableInteractionSource() }, indication = null
-                        ) { immersive = false }
-                    ) {
-                        MiniTimer(
-                            snap, scene,
-                            Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(28.dp)
-                        )
-                    }
-                }
-                AnimatedVisibility(!immersive, enter = fadeIn(), exit = fadeOut()) {
-                    FullUi(
+                FullUi(
                         snap = snap, now = now, prefs = prefs, scene = scene, apps = apps,
-                        onImmersive = { immersive = true },
+
                         onPause = {
                             scope.launch {
                                 if (snap.paused) FocusController.resume(ctx)
@@ -320,7 +293,6 @@ private fun FocusScreen(onLeave: () -> Unit) {
                             }
                         },
                     )
-                }
             }
         }
 
@@ -351,115 +323,43 @@ private fun phaseStatus(s: Snap) = when {
     else -> "专注中"
 }
 
-/** 沉浸模式：只剩左下角一张小卡片 */
-@Composable
-private fun MiniTimer(s: Snap, scene: Scene, modifier: Modifier) {
-    Glass(modifier.widthIn(min = 160.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("第 ${s.phase.round}/${s.phase.rounds} 轮", color = TextDim, fontSize = 11.sp)
-            Box(Modifier.padding(start = 8.dp).size(6.dp).background(if (s.phase.isBreak) Dim else scene.accent, CircleShape))
-            Text(phaseStatus(s), color = TextDim, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
-        }
-        Text(FocusService.fmt(s.phase.phaseRemaining), color = TextMain, fontSize = 40.sp, fontWeight = FontWeight.Light)
-        Text(scene.name, color = TextDim, fontSize = 11.sp)
-    }
-}
-
 @Composable
 private fun FullUi(
     snap: Snap, now: Long, prefs: Prefs, scene: Scene, apps: List<AppEntry>,
-    onImmersive: () -> Unit, onPause: () -> Unit, onUnlock: () -> Unit,
+    onPause: () -> Unit, onUnlock: () -> Unit,
     onLaunch: (String) -> Unit, onDial: () -> Unit,
 ) {
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val date = remember(now / 60_000) { SimpleDateFormat("M月d日 EEEE HH:mm", Locale.CHINA).format(Date(now)) }
-
-    Column(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).imePadding()
-            .padding(horizontal = 24.dp, vertical = 22.dp)
-    ) {
-        // —— 顶栏 ——
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("黑砖自习室", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                Text(listOfNotNull(date, examLine(prefs, now)).joinToString("　"), color = TextDim, fontSize = 12.sp)
-            }
-            GlassPill("沉浸", onImmersive)
+    var panel by remember { mutableStateOf("") }
+    val clock = remember(now / 60000) { SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(now)) }
+    val date = remember(now / 60000) { SimpleDateFormat("M 月 d 日　EEEE", Locale.CHINA).format(Date(now)) }
+    val serif = androidx.compose.ui.text.font.FontFamily.Serif
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(16.dp)) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(date, color = TextDim, fontSize = 15.sp, letterSpacing = 2.sp)
+            Text(clock, color = TextMain, fontFamily = serif, fontSize = 84.sp,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+            Text(if (snap.paused) "临时休息 · ${FocusService.fmt(snap.pauseLeft)} 后继续" else
+                snap.label.ifBlank { "静下心，把眼前这一题做好。" }, fontFamily = serif, color = TextDim, fontSize = 17.sp,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(18.dp))
-
-        if (landscape) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1.1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
-                    Text("开启你的${scene.name}自习室", color = TextMain, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-                    Text(scene.desc, color = TextDim, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
-                    TimerCard(snap, scene, Modifier.widthIn(max = 380.dp))
-                }
-                Spacer(Modifier.width(20.dp))
-                Glass(Modifier.weight(0.9f).verticalScroll(rememberScrollState())) {
-                    TodoList(TextMain, TextDim, scene.accent, GlassLine, maxItems = 6)
-                }
-            }
-        } else {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Bottom) {
-                Spacer(Modifier.height(40.dp))
-                Text("开启你的${scene.name}自习室", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-                Text(scene.desc, color = TextDim, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
-                TimerCard(snap, scene, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(14.dp))
-                Glass(Modifier.fillMaxWidth()) { TodoList(TextMain, TextDim, scene.accent, GlassLine, maxItems = 5) }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        ControlBar(snap, prefs, scene, apps, onPause, onUnlock, onLaunch, onDial)
+        GlassPill("自习菜单", { panel = "menu" }, Modifier.align(Alignment.TopEnd))
     }
-}
-
-@Composable
-private fun TimerCard(s: Snap, scene: Scene, modifier: Modifier) {
-    Glass(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("第 ${s.phase.round}/${s.phase.rounds} 轮", color = TextDim, fontSize = 12.sp)
-            Row(
-                Modifier.padding(start = 10.dp).background(Color(0x22FFFFFF), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(6.dp).background(if (s.phase.isBreak || s.paused) Dim else scene.accent, CircleShape))
-                Text(phaseStatus(s), color = TextDim, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
+    if (panel.isNotEmpty()) androidx.compose.ui.window.Dialog(onDismissRequest = { panel = "" }) {
+        Column(Modifier.fillMaxWidth().imePadding().background(Color(0xFF17191A), RoundedCornerShape(20.dp))
+            .verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (panel == "todos") "待办" else "剩余 ${FocusService.fmt(snap.remaining)}", Modifier.weight(1f), color = TextMain)
+                GlassPill("关闭", { panel = "" })
+            }
+            if (panel == "todos") {
+                TodoList(TextMain, TextDim, scene.accent, GlassLine)
+                GlassPill("返回菜单", { panel = "menu" })
+            } else {
+                GlassPill("查看待办", { panel = "todos" })
+                ControlBar(snap, prefs, scene, apps, { panel = ""; onPause() }, { panel = ""; onUnlock() },
+                    { panel = ""; onLaunch(it) }, { panel = ""; onDial() })
             }
         }
-        Text(
-            FocusService.fmt(s.phase.phaseRemaining), color = TextMain,
-            fontSize = 64.sp, fontWeight = FontWeight.ExtraLight
-        )
-        // 当前阶段进度
-        val p = 1f - (s.phase.phaseRemaining.toFloat() / s.phase.phaseTotal.coerceAtLeast(1)).coerceIn(0f, 1f)
-        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x26FFFFFF))) {
-            Box(Modifier.fillMaxWidth(p).height(3.dp).background(if (s.phase.isBreak) Dim else scene.accent))
-        }
-        Spacer(Modifier.height(10.dp))
-        val sub = when {
-            s.paused -> "${FocusService.fmt(s.pauseLeft)} 后自动继续"
-            s.phase.isBreak -> "起来走走，看看远处，${FocusService.fmt(s.phase.phaseRemaining)} 后开始第 ${s.phase.round + 1} 轮"
-            else -> s.label.ifBlank { "专注当下这一题" }
-        }
-        Text(sub, color = TextDim, fontSize = 13.sp)
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatChip("已专注", "${s.focused / 60_000} 分钟")
-            StatChip("全部剩余", FocusService.fmt(s.remaining))
-        }
-    }
-}
-
-@Composable
-private fun StatChip(label: String, value: String) {
-    Column(
-        Modifier.background(Color(0x1FFFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 6.dp)
-    ) {
-        Text(label, color = TextDim, fontSize = 10.sp)
-        Text(value, color = TextMain, fontSize = 13.sp)
     }
 }
 
@@ -520,7 +420,7 @@ private fun ControlBar(
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GlassPill(if (snap.paused) "继续" else "暂停 ${prefs.pausesLeft()}", onPause, Modifier.weight(1f))
+            GlassPill(if (snap.paused) "继续" else "临时休息 ${prefs.pausesLeft()}", onPause, Modifier.weight(1f))
             GlassPill("拨号", onDial, Modifier.weight(1f))
             GlassPill("解锁 ${prefs.unlocksLeft()}", onUnlock, Modifier.weight(1f), color = RedPen)
         }

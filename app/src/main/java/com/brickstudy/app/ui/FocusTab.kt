@@ -77,15 +77,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 
-private data class Preset(val name: String, val focus: Int, val brk: Int, val rounds: Int)
-
-private val PRESETS = listOf(
-    Preset("25+5 × 4", 25, 5, 4),
-    Preset("45+10 × 3", 45, 10, 3),
-    Preset("50+10 × 3", 50, 10, 3),
-    Preset("60+10 × 2", 60, 10, 2),
-    Preset("90 一口气", 90, 0, 1),
-)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,9 +86,8 @@ fun FocusTab(nav: NavHostController) {
     val prefs = remember { Prefs(ctx) }
     val db = remember { AppDatabase.get(ctx) }
     val sceneId = Scenes.black.id
-    var focus by remember { mutableIntStateOf(prefs.focusMin) }
-    var brk by remember { mutableIntStateOf(prefs.breakMin) }
-    var rounds by remember { mutableIntStateOf(prefs.rounds) }
+    var minutes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(prefs.focusMin.toString()) }
+    val duration = minutes.toIntOrNull()?.takeIf { it in 1..FocusController.MAX_MINUTES }
     var ambient by remember { mutableStateOf(prefs.ambient) }
     var ambientVol by remember { mutableFloatStateOf(prefs.ambientVolume) }
     var musicOn by remember { mutableStateOf(prefs.musicOn) }
@@ -111,7 +101,6 @@ fun FocusTab(nav: NavHostController) {
     val active = SessionStore(ctx).active
 
     val scene = Scenes.black
-    val plan = FocusController.Plan.clamp(focus, brk, rounds)
     val effectiveAmbient = ambient.ifBlank { scene.ambient }
 
     LaunchedEffect(Unit) { rooted = withContext(Dispatchers.IO) { RootShell.isRooted(force = true) } }
@@ -143,12 +132,10 @@ fun FocusTab(nav: NavHostController) {
     val recent by remember { db.focus().observeRecent() }.collectAsState(initial = emptyList())
     val unlocks by remember { db.focus().observeUnlocks() }.collectAsState(initial = emptyList())
 
-    fun savePlan(p: FocusController.Plan) {
-        focus = p.focusMin; brk = p.breakMin; rounds = p.rounds
-        prefs.focusMin = p.focusMin; prefs.breakMin = p.breakMin; prefs.rounds = p.rounds
-    }
-
     fun doStart() {
+        val chosen = duration ?: return
+        val plan = FocusController.Plan(chosen, 0, 1)
+        prefs.focusMin = chosen
         scope.launch {
             previewing = false
             FocusController.start(ctx, plan, label.trim(), sceneId)
@@ -174,9 +161,7 @@ fun FocusTab(nav: NavHostController) {
                     )
                     Text(
                         if (active) "点下面的按钮回去" else
-                            "${plan.rounds} 轮，每轮专注 ${plan.focusMin} 分钟" +
-                            (if (plan.rounds > 1 && plan.breakMin > 0) "，休息 ${plan.breakMin} 分钟" else "") +
-                            "，共 ${plan.totalMin} 分钟",
+                            duration?.let { "本次自习 $it 分钟" } ?: "请输入自习时长",
                         color = Color(0xCCFFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)
                     )
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -188,7 +173,7 @@ fun FocusTab(nav: NavHostController) {
                                     if (list.isEmpty()) doStart() else carelessReminder = list
                                 }
                             },
-                            enabled = active || rooted != null,
+                            enabled = active || (rooted != null && duration != null),
                             colors = ButtonDefaults.buttonColors(containerColor = scene.accent, contentColor = Color(0xFF1B1B1B))
                         ) { Text(if (active) "回到自习室" else "开始自习") }
                         if (!active) {
@@ -202,30 +187,11 @@ fun FocusTab(nav: NavHostController) {
             if (error.isNotEmpty()) Text(error, color = RedPen, modifier = Modifier.padding(top = 8.dp))
 
             if (!active) {
-                // —— 节奏 ——
-                SectionTitle("节奏（最长 ${FocusController.MAX_MINUTES / 60} 小时）")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PRESETS.forEach { p ->
-                        FilterChip(
-                            selected = focus == p.focus && brk == p.brk && rounds == p.rounds,
-                            onClick = { savePlan(FocusController.Plan.clamp(p.focus, p.brk, p.rounds)) },
-                            label = { Text(p.name) }
-                        )
-                    }
-                }
-                Stepper("每轮专注", focus, 5..120, unit = " 分") {
-                    savePlan(FocusController.Plan.clamp(it, brk, rounds))
-                }
-                Stepper("中间休息", brk, 0..30, unit = " 分") {
-                    savePlan(FocusController.Plan.clamp(focus, it, rounds))
-                }
-                Stepper("轮数", rounds, 1..8, unit = " 轮") {
-                    savePlan(FocusController.Plan.clamp(focus, brk, it))
-                }
-                Text(
-                    "合计 ${plan.totalMin} 分钟，其中专注 ${plan.focusTotalMin} 分钟。阶段切换时会响一声。",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                SectionTitle("自习时长")
+                OutlinedTextField(minutes, { if (it.length <= 3 && it.all { c -> c in '0'..'9' }) minutes = it },
+                    label = { Text("分钟（1–${FocusController.MAX_MINUTES}）") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    isError = minutes.isNotEmpty() && duration == null)
 
                 // —— 声音 ——
                 SectionTitle("背景音（实时合成，不占空间）")

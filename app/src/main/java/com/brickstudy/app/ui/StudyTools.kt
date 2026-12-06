@@ -47,7 +47,7 @@ internal fun VariantExercise(m: Mistake) {
 private data class Part(val question: String, val topic: String, val box: List<Double>)
 
 @Composable
-internal fun PageImport(name: String, subject: String, prefs: Prefs, db: AppDatabase, done: () -> Unit) {
+internal fun PageImport(name: String, subject: String, folder: String, prefs: Prefs, db: AppDatabase, done: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var parts by remember(name) { mutableStateOf(emptyList<Part>()) }
@@ -97,7 +97,7 @@ internal fun PageImport(name: String, subject: String, prefs: Prefs, db: AppData
                             created.add(file)
                             try { ImageStore.file(ctx,file).outputStream().use { check(tile.compress(Bitmap.CompressFormat.JPEG,90,it)) } }
                             finally { if (tile !== page) tile.recycle() }
-                            Scheduler.initial(Mistake(subject=subject,images=file,question=part.question,topic=part.topic,reasonType="待整理",reasonNote="",careless=false,carelessType="",keyPoints=""), prefs.algorithm)
+                            Scheduler.initial(Mistake(subject=subject,folder=folder,images=file,question=part.question,topic=part.topic,reasonType="待整理",reasonNote="",careless=false,carelessType="",keyPoints=""), prefs.algorithm)
                         }
                         db.mistakes().insertBatch(mistakes)
                     } catch (e: Exception) { ImageStore.delete(ctx,created); throw e }

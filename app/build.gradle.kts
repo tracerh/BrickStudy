@@ -24,8 +24,8 @@ android {
         applicationId = "com.brickstudy.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
-        versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionCode = 12
+        versionName = "1.0.12"
     }
 
     signingConfigs {

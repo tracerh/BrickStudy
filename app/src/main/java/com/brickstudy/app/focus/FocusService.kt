@@ -99,7 +99,7 @@ class FocusService : Service() {
                 val text = when {
                     store.paused -> "暂停中，全部剩余 ${fmt(store.remainingMs(now))}"
                     phase.isBreak -> "休息中，${fmt(phase.phaseRemaining)} 后开始第 ${phase.round + 1} 轮"
-                    else -> "第 ${phase.round}/${phase.rounds} 轮，剩余 ${fmt(phase.phaseRemaining)}"
+                    else -> "自习剩余 ${fmt(phase.phaseRemaining)}"
                 }
                 runCatching {
                     getSystemService(NotificationManager::class.java)

@@ -64,8 +64,17 @@ jobs:
           path: dist/BrickStudy-${{ github.run_number }}.apk
           archive: false
 
-      - name: 发布 Release（推送 v 开头的 tag 时）
+      - name: 检查是否已经发布安装包
         if: startsWith(github.ref, 'refs/tags/v')
+        id: release_check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '[.assets[] | select(.name | endswith(".apk"))] | length' || echo 0)
+          echo "apk_count=$count" >> "$GITHUB_OUTPUT"
+
+      - name: 发布 Release（推送 v 开头的 tag 时）
+        if: startsWith(github.ref, 'refs/tags/v') && steps.release_check.outputs.apk_count == '0'
         uses: softprops/action-gh-release@v3
         with:
           files: dist/*.apk
