@@ -75,7 +75,7 @@ class FocusService : Service() {
     /** 按设置启动背景音和音乐 */
     private fun startSound() {
         val prefs = Prefs(this)
-        val scene = com.brickstudy.app.scene.Scenes.get(SessionStore(this).sceneId)
+        val scene = com.brickstudy.app.scene.Scenes.black
         val ambient = prefs.ambient.ifBlank { scene.ambient }
         SoundEngine.setAmbient(ambient, prefs.ambientVolume)
         if (prefs.musicOn) MusicPlayer.play(this, prefs.musicUris, prefs.musicVolume)

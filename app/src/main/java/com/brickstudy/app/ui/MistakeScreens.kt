@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.brickstudy.app.ai.AiRegistry
+import com.brickstudy.app.ai.VisionProvider
 import com.brickstudy.app.ai.SummaryRequest
 import com.brickstudy.app.data.AppDatabase
 import com.brickstudy.app.data.ImageStore
@@ -86,8 +87,18 @@ fun MistakeListScreen(nav: NavHostController) {
     var subject by remember { mutableStateOf("全部") }
     var state by remember { mutableStateOf("待复习") }
     val now = remember { System.currentTimeMillis() }
+    val since = now - 7L * 86400000
+    val logs by remember(since) { db.mistakes().weeklyLogs(since) }.collectAsState(initial = emptyList())
+    val hard = logs.filter { it.rating <= 1 }.map { it.mistakeId }.toSet()
+    var search by remember { mutableStateOf("") }
+    var week by remember { mutableStateOf(false) }
+    var selectedTopic by remember { mutableStateOf<String?>(null) }
+    fun label(m: Mistake) = m.topic.ifBlank { "未标知识点" }
+    val weekly = all.filter { (subject == "全部" || it.subject == subject) && (it.createdAt >= since || it.id in hard) }
 
-    val shown = all.filter { subject == "全部" || it.subject == subject }.filter {
+    val shown = (if (week && selectedTopic != null) weekly.filter { label(it) == selectedTopic } else all)
+        .filter { listOf(it.question,it.topic,it.reasonNote,it.keyPoints,it.aiSummary).any { field -> field.contains(search.trim(), true) } }
+        .filter { subject == "全部" || it.subject == subject }.filter {
         when (state) {
             "待复习" -> !it.mastered && it.inReview
             "已掌握" -> it.mastered
@@ -114,6 +125,16 @@ fun MistakeListScreen(nav: NavHostController) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
+                OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text("搜索题干、知识点或笔记") })
+                TextButton(onClick = { week = !week; selectedTopic = null }) { Text(if (week) "收起周报" else "查看近七天薄弱点") }
+                if (week) {
+                    if (weekly.isEmpty()) Text("近七天没有新错题或困难复习记录")
+                    weekly.groupBy(::label).entries.sortedByDescending { e -> e.value.count { it.id in hard } }.forEach { (topic, rows) ->
+                        TextButton(onClick = { selectedTopic = if (selectedTopic == topic) null else topic; state = "全部"; search = "" }) {
+                            Text("${if (selectedTopic == topic) "✓ " else ""}$topic · 新增 ${rows.count { it.createdAt >= since }} · 复习仍困难 ${rows.count { it.id in hard }}")
+                        }
+                    }
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     ChoiceChips(subjects, subject) { subject = it }
                 }
@@ -160,6 +181,8 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
     var carelessType by remember { mutableStateOf(Prefs.CARELESS_TYPES.first()) }
     var keyPoints by remember { mutableStateOf("") }
     var aiSummary by remember { mutableStateOf("") }
+    var topic by remember { mutableStateOf("") }
+    var question by remember { mutableStateOf("") }
     var inReview by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -172,6 +195,7 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
             subject = m.subject; reasonType = m.reasonType; reasonNote = m.reasonNote
             careless = m.careless; carelessType = m.carelessType.ifBlank { Prefs.CARELESS_TYPES.first() }
             keyPoints = m.keyPoints; aiSummary = m.aiSummary; inReview = m.inReview
+            topic = m.topic; question = m.question
         }
     }
 
@@ -259,6 +283,9 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
             )
             Gap(8.dp)
             val ai = AiRegistry.provider
+            OutlinedTextField(topic, { topic = it }, Modifier.fillMaxWidth(), label = { Text("知识点（用于周报）") })
+            OutlinedTextField(question, { question = it }, Modifier.fillMaxWidth(), label = { Text("题干（可搜索）") })
+            if (id <= 0 && images.size == 1) PageImport(images.single(), subject, prefs, db) { nav.popBackStack() }
             OutlinedButton(
                 enabled = ai.available && images.isNotEmpty() && !busy,
                 onClick = {
@@ -271,7 +298,7 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
                         busy = false
                     }
                 }
-            ) { Text(if (ai.available) "AI 总结要点" else "AI 总结要点（未接入）") }
+            ) { Text(if (busy) "正在分析…" else if (ai.available) "发送题图并分析错因" else "请在设置中填写 AI 密钥") }
             if (aiSummary.isNotBlank()) {
                 Text("AI：$aiSummary", fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
             }
@@ -296,7 +323,7 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
                         withContext(Dispatchers.IO) {
                             if (base == null) {
                                 val m = Mistake(
-                                    subject = subject, images = images.joinToString("|"),
+                                    topic = topic.trim(), question = question.trim(), subject = subject, images = images.joinToString("|"),
                                     reasonType = reasonType, reasonNote = reasonNote.trim(),
                                     careless = careless, carelessType = if (careless) carelessType else "",
                                     keyPoints = keyPoints.trim(), aiSummary = aiSummary, inReview = inReview,
@@ -304,6 +331,7 @@ fun MistakeEditScreen(nav: NavHostController, id: Long, presetCareless: Boolean)
                                 db.mistakes().insert(Scheduler.initial(m, algo))
                             } else {
                                 var m = base.copy(
+                                    topic = topic.trim(), question = question.trim(),
                                     subject = subject, images = images.joinToString("|"),
                                     reasonType = reasonType, reasonNote = reasonNote.trim(),
                                     careless = careless, carelessType = if (careless) carelessType else "",
@@ -370,6 +398,9 @@ fun MistakeDetailScreen(nav: NavHostController, id: Long) {
                 SectionTitle("要点总结")
                 Text(cur.keyPoints, lineHeight = 22.sp)
             }
+            if (cur.question.isNotBlank()) Text(cur.question)
+            if (cur.topic.isNotBlank()) Text("知识点 · ${cur.topic}")
+            VariantExercise(cur)
             if (cur.aiSummary.isNotBlank()) {
                 SectionTitle("AI 要点")
                 Text(cur.aiSummary, lineHeight = 22.sp)

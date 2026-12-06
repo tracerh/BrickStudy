@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.Flow
 /** 一道错题。复习状态同时保存两套算法的数据，切换算法时不会丢进度。 */
 @Entity(tableName = "mistakes")
 data class Mistake(
+    @androidx.room.ColumnInfo(defaultValue = "''") val topic: String = "",
+    @androidx.room.ColumnInfo(defaultValue = "''") val question: String = "",
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val subject: String,
     /** 图片文件名，用 | 分隔，文件在 filesDir/images/ */
@@ -142,6 +144,8 @@ interface MistakeDao {
     suspend fun allUnmastered(): List<Mistake>
 
     @Insert suspend fun insertLog(l: ReviewLog)
+    @Query("SELECT * FROM review_logs WHERE reviewedAt >= :since") fun weeklyLogs(since: Long): Flow<List<ReviewLog>>
+    @Insert suspend fun insertBatch(rows: List<Mistake>)
 
     @Query("SELECT * FROM review_logs WHERE mistakeId = :id ORDER BY reviewedAt DESC")
     fun observeLogs(id: Long): Flow<List<ReviewLog>>
@@ -167,7 +171,7 @@ interface FocusDao {
 
 @Database(
     entities = [Mistake::class, ReviewLog::class, FocusSession::class, UnlockLog::class, Todo::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -189,7 +193,12 @@ abstract class AppDatabase : RoomDatabase() {
         }
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(ctx.applicationContext, AppDatabase::class.java, "brick.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, object : Migration(2, 3) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE mistakes ADD COLUMN topic TEXT NOT NULL DEFAULT ''")
+                        db.execSQL("ALTER TABLE mistakes ADD COLUMN question TEXT NOT NULL DEFAULT ''")
+                    }
+                })
                 .build().also { instance = it }
         }
     }

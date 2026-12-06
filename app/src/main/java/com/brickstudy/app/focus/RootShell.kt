@@ -12,9 +12,9 @@ object RootShell {
 
     fun isRooted(force: Boolean = false): Boolean {
         if (!force) cachedRoot?.let { return it }
-        val r = run("id")
-        val ok = r.ok && r.out.contains("uid=0")
-        cachedRoot = ok
+        val r = run("id -u", timeoutSec = 12)
+        val ok = r.ok && r.out.lineSequence().any { it.trim() == "0" }
+        cachedRoot = if (ok) true else null
         return ok
     }
 

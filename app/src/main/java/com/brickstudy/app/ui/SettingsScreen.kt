@@ -187,10 +187,14 @@ fun SettingsScreen(nav: NavHostController) {
                 when (rooted) {
                     null -> "正在检查 Root……"
                     true -> "Root 已授权"
-                    false -> "未获取 Root（在 Magisk / KernelSU 里给本应用授权后重新打开）"
+                    false -> "请在 SukiSU 管理器的超级用户列表中为「黑砖自习室」授权，再点重新检测。"
                 },
                 fontSize = 14.sp
             )
+            if (rooted == false) OutlinedButton(onClick = {
+                rooted = null
+                scope.launch { rooted = withContext(Dispatchers.IO) { RootShell.isRooted(force = true) } }
+            }) { Text("重新检测 Root 授权") }
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("黑砖模式", fontWeight = FontWeight.Medium)
@@ -217,14 +221,6 @@ fun SettingsScreen(nav: NavHostController) {
                 Switch(prefs.showCarelessBeforeFocus, { prefs.showCarelessBeforeFocus = it; bump() })
             }
 
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("场景动画")
-                    Text("雨丝、雪花、萤火虫会动。关掉更省电", fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(prefs.animatedScene, { prefs.animatedScene = it; bump() })
-            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 OutlinedButton(enabled = rooted == true, onClick = {
@@ -244,8 +240,13 @@ fun SettingsScreen(nav: NavHostController) {
                 modifier = Modifier.padding(top = 4.dp))
 
             SectionTitle("AI 要点总结")
-            Text("当前：${AiRegistry.provider.name}。接口已经预留在 ai/SummaryProvider.kt，以后实现一个类就能用。",
-                fontSize = 14.sp)
+            var token by remember { mutableStateOf(com.brickstudy.app.ai.VisionProvider.token) }
+            androidx.compose.material3.OutlinedTextField(value = token, onValueChange = {
+                token = it
+                com.brickstudy.app.ai.VisionProvider.token = it.trim()
+            }, singleLine = true, label = { Text("MiniMax 国内站 API Key") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            Text("密钥仅在本次打开应用期间有效。使用分析、切题或变式时，所选题目会发送给 MiniMax。", fontSize = 14.sp)
             Box(Modifier.padding(bottom = 40.dp))
         }
     }

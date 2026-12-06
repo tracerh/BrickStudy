@@ -8,9 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 /** 作业本配色：纸面底色、钢笔蓝墨水、红笔批改、绿色对勾 */
-val Paper = Color(0xFFF3F5F4)
+val Paper = Color(0xFFF9F6EF)
 val Ink = Color(0xFF1E2A32)
-val PenBlue = Color(0xFF24506B)
+val PenBlue = Color(0xFF215C60)
 val RedPen = Color(0xFFC8372D)
 val CheckGreen = Color(0xFF2F7D5B)
 val Lamp = Color(0xFFF0B54A)
@@ -18,7 +18,7 @@ val Lamp = Color(0xFFF0B54A)
 private val Light = lightColorScheme(
     primary = PenBlue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD5E4EC),
+    primaryContainer = Color(0xFFD2EAE4),
     onPrimaryContainer = Color(0xFF0D2A3A),
     secondary = RedPen,
     onSecondary = Color.White,

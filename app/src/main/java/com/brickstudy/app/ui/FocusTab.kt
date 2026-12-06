@@ -94,7 +94,7 @@ fun FocusTab(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs(ctx) }
     val db = remember { AppDatabase.get(ctx) }
-    var sceneId by remember { mutableStateOf(prefs.sceneId) }
+    val sceneId = Scenes.black.id
     var focus by remember { mutableIntStateOf(prefs.focusMin) }
     var brk by remember { mutableIntStateOf(prefs.breakMin) }
     var rounds by remember { mutableIntStateOf(prefs.rounds) }
@@ -104,15 +104,13 @@ fun FocusTab(nav: NavHostController) {
     var musicVol by remember { mutableFloatStateOf(prefs.musicVolume) }
     var musicCount by remember { mutableIntStateOf(prefs.musicUris.size) }
     var previewing by remember { mutableStateOf(false) }
-    var photoVersion by remember { mutableLongStateOf(0L) }
     var label by remember { mutableStateOf("") }
     var rooted by remember { mutableStateOf<Boolean?>(null) }
     var carelessReminder by remember { mutableStateOf<List<Mistake>?>(null) }
     var error by remember { mutableStateOf("") }
     val active = SessionStore(ctx).active
 
-    val scene = Scenes.get(sceneId)
-    val photo = remember(sceneId, photoVersion) { Scenes.photo(ctx, sceneId) }
+    val scene = Scenes.black
     val plan = FocusController.Plan.clamp(focus, brk, rounds)
     val effectiveAmbient = ambient.ifBlank { scene.ambient }
 
@@ -128,13 +126,6 @@ fun FocusTab(nav: NavHostController) {
         else if (!SessionStore(ctx).active) SoundEngine.stopAmbient()
     }
 
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            val ok = withContext(Dispatchers.IO) { Scenes.setPhoto(ctx, sceneId, uri) }
-            if (!ok) error = "照片导入失败"
-            photoVersion = System.currentTimeMillis()
-        }
-    }
     val pickMusic = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             uris.forEach {
@@ -172,8 +163,7 @@ fun FocusTab(nav: NavHostController) {
         ) {
             // —— 场景大图 ——
             Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(22.dp))) {
-                SceneBackground(scene, Modifier.fillMaxSize(), photo = photo, animated = prefs.animatedScene,
-                    photoVersion = photoVersion)
+                SceneBackground(Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(
                     Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000)))
                 ))
@@ -212,43 +202,6 @@ fun FocusTab(nav: NavHostController) {
             if (error.isNotEmpty()) Text(error, color = RedPen, modifier = Modifier.padding(top = 8.dp))
 
             if (!active) {
-                // —— 选场景 ——
-                SectionTitle("学习场景")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Scenes.ALL.forEach { s ->
-                        val selected = s.id == sceneId
-                        Box(
-                            Modifier.size(132.dp, 88.dp).clip(RoundedCornerShape(14.dp))
-                                .border(if (selected) 2.dp else 0.dp, if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(14.dp))
-                                .clickable {
-                                    sceneId = s.id; prefs.sceneId = s.id
-                                    if (ambient.isNotBlank() && ambient == s.ambient) { ambient = ""; prefs.ambient = "" }
-                                }
-                        ) {
-                            SceneBackground(s, Modifier.fillMaxSize(), photo = Scenes.photo(ctx, s.id), animated = false,
-                                photoVersion = photoVersion)
-                            Column(
-                                Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000))))
-                                    .padding(8.dp)
-                            ) {
-                                Text(s.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                Text(s.desc, color = Color(0xBFFFFFFF), fontSize = 9.sp, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-                Row(Modifier.padding(top = 6.dp)) {
-                    TextButton(onClick = {
-                        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) { Text("把「${scene.name}」换成自己的照片") }
-                    if (photo != null) {
-                        TextButton(onClick = {
-                            Scenes.clearPhoto(ctx, sceneId); photoVersion = System.currentTimeMillis()
-                        }) { Text("恢复插画") }
-                    }
-                }
-
                 // —— 节奏 ——
                 SectionTitle("节奏（最长 ${FocusController.MAX_MINUTES / 60} 小时）")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

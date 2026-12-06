@@ -251,8 +251,7 @@ private fun FocusScreen(onLeave: () -> Unit) {
         }
     }
 
-    val scene = Scenes.get(snap.sceneId)
-    val photo = remember(scene.id) { Scenes.photo(ctx, scene.id) }
+    val scene = Scenes.black
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
@@ -262,7 +261,7 @@ private fun FocusScreen(onLeave: () -> Unit) {
                 }
             }
     ) {
-        SceneBackground(scene, Modifier.fillMaxSize(), photo = photo, animated = prefs.animatedScene)
+        SceneBackground(Modifier.fillMaxSize())
 
         when {
             finished != null -> Scrim { FinishedPage(finished!!, onLeave) }

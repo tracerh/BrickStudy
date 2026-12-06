@@ -38,7 +38,7 @@ object NoSummaryProvider : SummaryProvider {
 
 object AiRegistry {
     /** 接入 AI 时只改这一行 */
-    var provider: SummaryProvider = NoSummaryProvider
+    val provider: SummaryProvider = VisionProvider
 
     /** 推荐的提示词，接入时可以直接用 */
     fun buildPrompt(r: SummaryRequest): String = buildString {
