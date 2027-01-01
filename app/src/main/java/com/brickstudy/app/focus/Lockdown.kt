@@ -12,48 +12,45 @@ import com.brickstudy.app.data.Prefs
 import com.brickstudy.app.data.SessionStore
 
 /**
- * 「黑砖模式」的核心：
- * 1. 用 `pm suspend` 暂停所有不在白名单里的应用（图标变灰、点了打不开、通知也不显示）；
- * 2. 开启勿扰：只放行来电，其余通知全部隐藏；铃声和震动全部关掉；
- * 3. 前台监控（在 FocusService 里）：一旦跑到白名单以外的界面（桌面、最近任务等）立刻拉回。
+ * 专注管控核心（同时支持 Root 黑砖模式 与 无 Root 强效守护模式）：
+ * - Root 模式：pm suspend 冻结非白名单应用 + 勿扰静音 + 震动关闭 + 前台强拉回 + 收起状态栏；
+ * - 无 Root 模式：通过标准系统权限开启勿扰静音（有 DND 权限时），配合 FocusService 的
+ *   UsageStats 前台监测 + 全屏拦截悬浮罩，在无 Root 条件下争取最大专注保障。
  *
- * 所有改动都会记在 SessionStore 里，结束、解锁、重启、崩溃后都能原样恢复。
+ * 所有系统改动均持久化在 SessionStore，结束、解锁、重启、崩溃后都能原样恢复。
  */
 object Lockdown {
     private const val TAG = "Lockdown"
 
-    /** 无论如何都不暂停、并且允许出现在前台的系统组件（电话、输入法、权限弹窗等） */
-    private val SYSTEM_ALLOWED = setOf(
+    /** 无论如何都不暂停、并且允许出现在前台的通用系统组件（电话、输入法、权限弹窗等） */
+    private val BASE_SYSTEM_ALLOWED = setOf(
         "android",
         "com.android.systemui",
         "com.android.phone",
         "com.android.server.telecom",
         "com.android.incallui",
-        "com.android.contacts",            // 小米的拨号盘在这个包里
+        "com.android.contacts",
         "com.google.android.dialer",
         "com.android.dialer",
         "com.android.permissioncontroller",
         "com.google.android.permissioncontroller",
-        "com.lbe.security.miui",           // 小米权限弹窗
-        "com.android.intentresolver",      // 系统分享面板
-        "com.android.documentsui",         // 文件选择器
+        "com.android.intentresolver",
+        "com.android.documentsui",
         "com.google.android.documentsui",
         "com.android.providers.media.module",
         "com.google.android.providers.media.module",
-        "com.miui.voip",
-        // 紧急情况相关（Pixel / 原生）
         "com.android.emergency",
         "com.google.android.apps.safetyhub",
         "com.android.cellbroadcastreceiver",
         "com.google.android.cellbroadcastreceiver",
     )
 
-    /** 小米 / 红米 / POCO */
-    val isXiaomi: Boolean by lazy {
-        listOf(Build.MANUFACTURER, Build.BRAND).any {
-            it.equals("Xiaomi", true) || it.equals("Redmi", true) || it.equals("POCO", true)
-        }
+    private val SYSTEM_ALLOWED: Set<String> by lazy {
+        BASE_SYSTEM_ALLOWED + DeviceCompat.oemSystemAllowed
     }
+
+    /** 小米 / 红米 / POCO */
+    val isXiaomi: Boolean get() = DeviceCompat.oem == DeviceCompat.Oem.XIAOMI
 
     /** 来电震动相关的系统设置：原生 Android 13+ 用 ring_vibration_intensity，小米多一个 vibrate_in_silent */
     private val VIBRATION_KEYS = listOf("vibrate_when_ringing", "ring_vibration_intensity", "vibrate_in_silent")
@@ -102,7 +99,6 @@ object Lockdown {
             "appops set $p RUN_IN_BACKGROUND allow",
             "appops set $p RUN_ANY_IN_BACKGROUND allow",
             "appops set $p SCHEDULE_EXACT_ALARM allow",
-            // 原生 Android（Pixel）：放进「活跃」待机分组，不被自适应电池限制
             "am set-standby-bucket $p active",
         )
         if (isXiaomi) {
@@ -115,11 +111,12 @@ object Lockdown {
     }
 
     /** 给设置页显示的说明 */
-    fun grantDescription(): String =
-        if (isXiaomi) "已授予权限，并关闭了小米的自启动和后台弹窗限制"
-        else "已授予权限，并把本应用设为不受电池优化限制"
+    fun grantDescription(): String = when (DeviceCompat.oem) {
+        DeviceCompat.Oem.XIAOMI -> "已授予全部权限，并放行小米自启动与后台弹窗"
+        else -> "已为 ${DeviceCompat.oem.displayName} 授予全部权限并解除电池优化限制"
+    }
 
-    /** 进入黑砖模式。返回给用户看的结果说明。 */
+    /** 进入 Root 黑砖模式。返回给用户看的结果说明。 */
     fun apply(ctx: Context): String {
         val store = SessionStore(ctx)
         val prefs = Prefs(ctx)
@@ -127,11 +124,10 @@ object Lockdown {
         grantSelf(ctx)
 
         // —— 1. 勿扰 + 静音 ——
-        report.appendLine(applyQuiet(ctx, store))
+        report.appendLine(applyQuiet(ctx, store, useRoot = true))
 
         // —— 2. 暂停应用 ——
         val targets = packagesToSuspend(ctx, prefs.whitelist).toList()
-        // 先把之前没恢复的也记上，避免丢失
         val already = store.suspendedPackages
         if (targets.isNotEmpty()) {
             val first = targets.first()
@@ -153,10 +149,19 @@ object Lockdown {
         return report.toString().trim()
     }
 
-    private fun applyQuiet(ctx: Context, store: SessionStore): String {
+    /** 无 Root 模式：若用户已授予勿扰权限，自动开启专注勿扰并在结束时原样恢复 */
+    fun applyNonRootQuiet(ctx: Context): Boolean {
+        val store = SessionStore(ctx)
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (!nm.isNotificationPolicyAccessGranted) return false
+        applyQuiet(ctx, store, useRoot = false)
+        store.lockApplied = true
+        return true
+    }
+
+    private fun applyQuiet(ctx: Context, store: SessionStore, useRoot: Boolean): String {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         val am = ctx.getSystemService(AudioManager::class.java)
-        // 记录原始设置（只在第一次记录，防止重复进入时把锁定状态当成原始状态）
         if (!store.lockApplied) {
             store.savedInterruptionFilter = nm.currentInterruptionFilter
             runCatching {
@@ -168,8 +173,12 @@ object Lockdown {
             }
             store.savedRingerMode = am.ringerMode
             store.savedRingVolume = am.getStreamVolume(AudioManager.STREAM_RING)
-            val out = RootShell.run(VIBRATION_KEYS.map { "echo \"$it=\$(settings get system $it)\"" }).out
-            store.savedSystemSettings = out.lines().filter { it.contains('=') }.joinToString(";")
+            if (useRoot) {
+                val out = RootShell.run(VIBRATION_KEYS.map { "echo \"$it=\$(settings get system $it)\"" }).out
+                store.savedSystemSettings = out.lines().filter { it.contains('=') }.joinToString(";")
+            } else {
+                store.savedSystemSettings = ""
+            }
         }
 
         var dndOk = false
@@ -187,8 +196,6 @@ object Lockdown {
                     (NotificationManager.Policy.SUPPRESSED_EFFECT_SCREEN_ON or
                         NotificationManager.Policy.SUPPRESSED_EFFECT_SCREEN_OFF)
                 }
-                // 只放行来电（任何人）和媒体声音，短信、提醒、闹钟全部静默
-                // 媒体要放行，否则背景音和音乐会被勿扰静音
                 val media = if (Build.VERSION.SDK_INT >= 28) NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA else 0
                 nm.notificationPolicy = NotificationManager.Policy(
                     NotificationManager.Policy.PRIORITY_CATEGORY_CALLS or
@@ -201,15 +208,16 @@ object Lockdown {
                 dndOk = true
             }
         }
-        if (!dndOk) RootShell.run("cmd notification set_dnd priority 2>&1; true")
+        if (!dndOk && useRoot) RootShell.run("cmd notification set_dnd priority 2>&1; true")
 
-        // 来电只显示不出声不震动
         runCatching { am.ringerMode = AudioManager.RINGER_MODE_SILENT }
-        RootShell.run(VIBRATION_KEYS.map { "settings put system $it 0 2>&1; true" })
-        return if (dndOk) "勿扰已开启：只显示来电，静音不震动" else "勿扰已通过命令开启"
+        if (useRoot) {
+            RootShell.run(VIBRATION_KEYS.map { "settings put system $it 0 2>&1; true" })
+        }
+        return if (dndOk) "勿扰已开启：只显示来电，静音不打扰" else "勿扰已通过命令开启"
     }
 
-    /** 退出黑砖模式，恢复所有改动。可以重复调用。 */
+    /** 退出黑砖或无 Root 守护模式，恢复所有改动。可以重复调用。 */
     fun restore(ctx: Context): String {
         val store = SessionStore(ctx)
         val pkgs = store.suspendedPackages
@@ -221,7 +229,6 @@ object Lockdown {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         val am = ctx.getSystemService(AudioManager::class.java)
         if (store.lockApplied) {
-            // 先恢复勿扰，再恢复铃声模式（顺序反了可能会被系统联动改掉）
             runCatching {
                 val parts = store.savedPolicy.split(',').mapNotNull { it.toIntOrNull() }
                 if (parts.size == 4 && nm.isNotificationPolicyAccessGranted) {
@@ -233,7 +240,7 @@ object Lockdown {
             if (filter > 0 && nm.isNotificationPolicyAccessGranted) {
                 restored = runCatching { nm.setInterruptionFilter(filter) }.isSuccess
             }
-            if (!restored && filter == NotificationManager.INTERRUPTION_FILTER_ALL) {
+            if (!restored && filter == NotificationManager.INTERRUPTION_FILTER_ALL && store.rootMode) {
                 RootShell.run("cmd notification set_dnd off 2>&1; true")
             }
             runCatching { if (store.savedRingerMode >= 0) am.ringerMode = store.savedRingerMode }
@@ -248,12 +255,13 @@ object Lockdown {
                 if (v.isEmpty() || v == "null") "settings delete system $k" else "settings put system $k $v"
             }
             if (settingCmds.isNotEmpty()) RootShell.run(settingCmds.map { "$it 2>&1; true" })
+            store.savedSystemSettings = ""
         }
         store.lockApplied = false
-        return "已恢复 ${pkgs.size} 个应用和通知设置"
+        return if (pkgs.isNotEmpty()) "已恢复 ${pkgs.size} 个应用和通知设置" else "已恢复通知与勿扰设置"
     }
 
-    /** 把通知栏/控制中心收起来 */
+    /** 把通知栏/控制中心收起来（仅 Root 模式有效） */
     fun collapseStatusBar() {
         RootShell.run("cmd statusbar collapse 2>&1; true", timeoutSec = 5)
     }

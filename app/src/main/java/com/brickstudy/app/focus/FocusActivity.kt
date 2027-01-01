@@ -142,10 +142,16 @@ class FocusActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Lamp, background = Color.Black)) {
-                FocusScreen(onLeave = {
-                    FocusController.clearFinished()
-                    finish()
-                })
+                FocusScreen(
+                    onLeave = {
+                        runCatching { stopLockTask() }
+                        FocusController.clearFinished()
+                        finish()
+                    },
+                    onPinScreen = {
+                        runCatching { startLockTask() }.isSuccess
+                    },
+                )
             }
         }
     }
@@ -221,7 +227,7 @@ private fun Glass(modifier: Modifier = Modifier, content: @Composable ColumnScop
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FocusScreen(onLeave: () -> Unit) {
+private fun FocusScreen(onLeave: () -> Unit, onPinScreen: () -> Boolean) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs(ctx) }
@@ -317,6 +323,10 @@ private fun FocusScreen(onLeave: () -> Unit) {
                             ctx.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }
                     },
+                    onPinScreen = {
+                        val ok = onPinScreen()
+                        toast = if (ok) "已请求系统固定屏幕（按返回+多任务可解除）" else "当前系统未启用「固定屏幕」功能"
+                    },
                 )
             }
         }
@@ -360,6 +370,7 @@ private fun FullUi(
     onUnlock: () -> Unit,
     onLaunch: (String) -> Unit,
     onDial: () -> Unit,
+    onPinScreen: () -> Unit,
 ) {
     var panel by remember { mutableStateOf("") }
     var minimal by remember { mutableStateOf(false) }
@@ -666,6 +677,9 @@ private fun FullUi(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         GlassPill("今日待办", { panel = "todos" }, Modifier.weight(1f))
                         GlassPill("换一句鼓励", { rotateQuote(); panel = "" }, Modifier.weight(1f), color = Lamp)
+                        if (!snap.rootMode) {
+                            GlassPill("固定屏幕", { panel = ""; onPinScreen() }, Modifier.weight(0.95f))
+                        }
                     }
                     ControlBar(
                         snap = snap,
@@ -756,9 +770,14 @@ private fun ControlBar(
             GlassPill("拨号", onDial, Modifier.weight(0.75f))
             GlassPill("解锁 ${prefs.unlocksLeft()}", onUnlock, Modifier.weight(0.95f), color = RedPen)
         }
+        val guard = remember { DeviceCompat.guardStatus(ctx) }
         Text(
-            if (snap.rootMode) "黑砖模式已启用 · 非白名单应用与通知已屏蔽"
-            else "未获取 Root 授权，当前为纯计时模式",
+            when {
+                snap.rootMode -> "黑砖模式已启用 · 非白名单应用与通知已屏蔽"
+                guard.canBlockApps -> "无 Root 强效守护已启用 · 切出非白名单应用将全屏拦截" + if (guard.dnd) " · 勿扰已开" else ""
+                guard.dnd -> "无 Root 勿扰守护已启用 · 建议在设置补齐悬浮窗与使用情况权限"
+                else -> "当前为纯计时模式 · 可在设置中开启无 Root 强效守护权限"
+            },
             color = TextMuted,
             fontSize = 11.sp,
             modifier = Modifier.padding(top = 8.dp),

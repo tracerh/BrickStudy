@@ -67,6 +67,7 @@ import com.brickstudy.app.data.AppDatabase
 import com.brickstudy.app.data.Mistake
 import com.brickstudy.app.data.Prefs
 import com.brickstudy.app.data.SessionStore
+import com.brickstudy.app.focus.DeviceCompat
 import com.brickstudy.app.focus.FocusController
 import com.brickstudy.app.focus.FocusService
 import com.brickstudy.app.focus.RootShell
@@ -117,6 +118,8 @@ fun FocusTab(nav: NavHostController) {
     val store = remember { SessionStore(ctx) }
     val active = remember(resumeTick) { store.active }
     val activeRem = remember(resumeTick, active) { if (active) store.remainingMs() else 0L }
+    val guard = remember(resumeTick) { DeviceCompat.guardStatus(ctx) }
+    val guardLevel = guard.level(rooted == true, prefs.rootLockdown)
     val effectiveAmbient = ambient.ifBlank { scene.ambient }
 
     LaunchedEffect(resumeTick) {
@@ -194,11 +197,7 @@ fun FocusTab(nav: NavHostController) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TagPill(
-                            text = when {
-                                active -> "进行中"
-                                rooted == true && prefs.rootLockdown -> "黑砖锁屏模式"
-                                else -> "纯计时模式"
-                            },
+                            text = if (active) "进行中" else guardLevel.label,
                             containerColor = Lamp.copy(alpha = 0.18f),
                             contentColor = Lamp,
                         )
@@ -336,11 +335,34 @@ fun FocusTab(nav: NavHostController) {
                     val modeText = when {
                         rooted == null -> "正在检查 Root 权限……"
                         rooted == true && prefs.rootLockdown ->
-                            "黑砖模式已就绪：仅放行 ${prefs.whitelist.size} 个白名单应用，屏蔽通知，来电静音显示"
-                        rooted == true -> "Root 可用，黑砖模式当前在设置中处于关闭状态（仅计时）"
-                        else -> "未检测到 Root 授权，当前以纯计时专注模式运行"
+                            "黑砖强控已就绪：仅放行 ${prefs.whitelist.size} 个白名单应用，屏蔽通知，来电静音显示"
+                        guard.canBlockApps ->
+                            "无 Root 强效守护已就绪（${guard.readyCount}/${guard.totalCount}）：切出非白名单应用将自动全屏拦截" +
+                                if (guard.dnd) "，并开启勿扰屏蔽通知" else ""
+                        else ->
+                            "当前无 Root（已获 ${guard.readyCount}/${guard.totalCount} 项守护权限）。开启使用情况访问与悬浮窗即可在无 Root 下拦截分心应用。"
                     }
                     Text(modeText, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (rooted == false && !guard.canBlockApps) {
+                        Gap(8.dp)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!guard.usageStats) {
+                                OutlinedButton(onClick = { DeviceCompat.openUsageStatsSettings(ctx) }) {
+                                    Text("开启前台监测", fontSize = 12.5.sp)
+                                }
+                            }
+                            if (!guard.overlay) {
+                                OutlinedButton(onClick = { DeviceCompat.openOverlaySettings(ctx) }) {
+                                    Text("开启悬浮拦截罩", fontSize = 12.5.sp)
+                                }
+                            }
+                            if (!guard.dnd) {
+                                OutlinedButton(onClick = { DeviceCompat.openDndSettings(ctx) }) {
+                                    Text("开启勿扰屏蔽", fontSize = 12.5.sp)
+                                }
+                            }
+                        }
+                    }
                     Text(
                         "今日剩余：暂停 ${prefs.pausesLeft()} 次（每次 ${prefs.pauseMinutes} 分） · 解锁 ${prefs.unlocksLeft()} 次",
                         fontSize = 12.sp,

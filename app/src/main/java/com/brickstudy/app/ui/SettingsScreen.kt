@@ -59,6 +59,7 @@ import com.brickstudy.app.ai.VisionProvider
 import com.brickstudy.app.data.AppDatabase
 import com.brickstudy.app.data.Prefs
 import com.brickstudy.app.data.SessionStore
+import com.brickstudy.app.focus.DeviceCompat
 import com.brickstudy.app.focus.Lockdown
 import com.brickstudy.app.focus.RootShell
 import com.brickstudy.app.review.ReviewReminder
@@ -80,6 +81,8 @@ fun SettingsScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs(ctx) }
     val locked = remember { SessionStore(ctx).active }
+    val resumeTick = rememberResumeTick()
+    val guard = remember(resumeTick) { DeviceCompat.guardStatus(ctx) }
     var tick by remember { mutableIntStateOf(0) }
     fun bump() { tick++ }
     var message by remember { mutableStateOf("") }
@@ -228,6 +231,61 @@ fun SettingsScreen(nav: NavHostController) {
                 }
             }
 
+            // ———— 无 Root 强效守护与多机型适配 ————
+            SurfaceCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("无 Root 强效守护与机型适配", fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp, modifier = Modifier.weight(1f))
+                    TagPill(
+                        text = "${guard.readyCount}/${guard.totalCount} 就绪",
+                        containerColor = if (guard.canBlockApps) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = if (guard.canBlockApps) CheckGreen else RedPen,
+                    )
+                }
+                Text(
+                    "已识别机型：${DeviceCompat.oem.displayName}",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Text(
+                    "未授予 Root 时，通过以下标准系统权限组合可实现「分心应用全屏拦截 + 自动勿扰 + 后台保活」，最大限度保障学习专注。",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Gap(8.dp)
+                PermissionRow("使用情况访问", "监测切出非白名单分心应用", guard.usageStats) {
+                    DeviceCompat.openUsageStatsSettings(ctx)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                PermissionRow("悬浮窗权限", "弹出全屏拦截罩与白名单倒计时", guard.overlay) {
+                    DeviceCompat.openOverlaySettings(ctx)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                PermissionRow("勿扰模式权限", "自习自动屏蔽消息弹窗与提示音", guard.dnd) {
+                    DeviceCompat.openDndSettings(ctx)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                PermissionRow("忽略电池优化", "防止长时间专注时后台服务被杀", guard.batteryUnrestricted) {
+                    DeviceCompat.openBatteryOptimizationSettings(ctx)
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                PermissionRow("精确闹钟权限", "确保倒计时结束与复习提醒准时", guard.exactAlarm) {
+                    DeviceCompat.openExactAlarmSettings(ctx)
+                }
+                Gap(10.dp)
+                Text(
+                    DeviceCompat.oemGuideTip(),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp,
+                )
+                Gap(8.dp)
+                OutlinedButton(onClick = { DeviceCompat.openOemBackgroundSettings(ctx) }) {
+                    Text("打开本机自启动 / 后台保活设置")
+                }
+            }
+
             // ———— 自习室与黑砖控制 ————
             SurfaceCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -358,10 +416,10 @@ fun SettingsScreen(nav: NavHostController) {
             SurfaceCard(padding = 14.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("黑砖自习室 · BrickStudy", fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Text("v1.1.0", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("v1.2.0", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
-                    "错题遗忘曲线复习 + 沉浸倒计时自习室",
+                    "错题遗忘曲线复习 + 横屏倒计时自习室（Root 黑砖 / 无 Root 强效守护）",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp),
@@ -370,6 +428,24 @@ fun SettingsScreen(nav: NavHostController) {
 
             Spacer(Modifier.height(28.dp))
         }
+    }
+}
+
+@Composable
+private fun PermissionRow(title: String, desc: String, granted: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(desc, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TagPill(
+            text = if (granted) "已开启" else "去开启",
+            containerColor = if (granted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = if (granted) CheckGreen else RedPen,
+        )
     }
 }
 
