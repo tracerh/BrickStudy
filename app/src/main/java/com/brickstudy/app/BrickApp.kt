@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.brickstudy.app.ai.VisionProvider
+import com.brickstudy.app.data.Prefs
 import com.brickstudy.app.data.SessionStore
 import com.brickstudy.app.focus.FocusController
 import com.brickstudy.app.focus.FocusService
@@ -18,6 +20,10 @@ class BrickApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        val prefs = Prefs(this)
+        if (prefs.rememberApiKey && prefs.savedApiKey.isNotBlank()) {
+            VisionProvider.token = prefs.savedApiKey
+        }
         ReviewReminder.createChannel(this)
         FocusService.createChannel(this)
         runCatching { ReviewReminder.schedule(this) }

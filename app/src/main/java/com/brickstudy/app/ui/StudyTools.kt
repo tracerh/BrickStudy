@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.brickstudy.app.ai.VisionProvider
 import com.brickstudy.app.data.*
 import com.brickstudy.app.review.Scheduler
@@ -35,13 +37,14 @@ internal fun VariantExercise(m: Mistake) {
             } catch (e: Exception) { error = e.localizedMessage ?: "生成失败，请重试" }
             finally { busy = false }
         }
-    }) { Text(if (busy) "正在出题…" else "生成一道同类变式") }
-    exercise?.let { (q,a) ->
-        Text(q)
-        TextButton(onClick = { answer = !answer }) { Text(if (answer) "收起答案" else "查看答案和简析") }
-        if (answer) Text(a)
+    }) { Text(if (busy) "正在出题…" else if (VisionProvider.available) "生成一道同类变式" else "填写 AI 密钥后可生成变式") }
+    exercise?.let { (q, a) ->
+        Gap(8.dp)
+        Text(q, fontSize = 14.sp, lineHeight = 22.sp)
+        TextButton(onClick = { answer = !answer }) { Text(if (answer) "收起答案" else "查看答案与简析") }
+        if (answer) Text(a, fontSize = 14.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (error.isNotBlank()) Text(error)
+    if (error.isNotBlank()) Text(error, color = com.brickstudy.app.ui.theme.RedPen, fontSize = 13.sp)
 }
 
 private data class Part(val question: String, val topic: String, val box: List<Double>)

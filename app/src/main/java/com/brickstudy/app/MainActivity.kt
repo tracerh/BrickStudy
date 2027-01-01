@@ -9,18 +9,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,7 +85,7 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 
 private val tabs = listOf(
     Tab("home", "今天", Icons.Filled.Home),
-    Tab("mistakes", "错题本", Icons.Filled.List),
+    Tab("mistakes", "错题本", Icons.AutoMirrored.Filled.List),
     Tab("careless", "低级错误", Icons.Filled.Warning),
     Tab("focus", "自习室", Icons.Filled.Lock),
 )
@@ -103,14 +107,20 @@ private fun AppRoot(pendingRoute: String?, consumeRoute: () -> Unit) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (tabs.any { it.route == current }) {
-                NavigationBar {
-                    tabs.forEach { t ->
-                        NavigationBarItem(
-                            selected = current == t.route,
-                            onClick = { nav.switchTab(t.route) },
-                            icon = { Icon(t.icon, null) },
-                            label = { Text(t.label) },
-                        )
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp,
+                    ) {
+                        tabs.forEach { t ->
+                            NavigationBarItem(
+                                selected = current == t.route,
+                                onClick = { nav.switchTab(t.route) },
+                                icon = { Icon(t.icon, null) },
+                                label = { Text(t.label) },
+                            )
+                        }
                     }
                 }
             }
@@ -121,7 +131,10 @@ private fun AppRoot(pendingRoute: String?, consumeRoute: () -> Unit) {
             composable("mistakes") { MistakeListScreen(nav) }
             composable("careless") { CarelessScreen(nav) }
             composable("focus") { FocusTab(nav) }
-            composable("review") { ReviewScreen(nav) }
+            composable(
+                "review?mode={mode}",
+                arguments = listOf(navArgument("mode") { type = NavType.StringType; defaultValue = "due" })
+            ) { ReviewScreen(nav, mode = it.arguments?.getString("mode") ?: "due") }
             composable("settings") { SettingsScreen(nav) }
             composable("whitelist") { WhitelistScreen(nav) }
             composable(

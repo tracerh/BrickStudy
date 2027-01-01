@@ -1,28 +1,32 @@
 package com.brickstudy.app.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
-/** 一道错题。复习状态同时保存两套算法的数据，切换算法时不会丢进度。 */
+/** 错题文件夹 */
 @Entity(tableName = "folders")
 data class StudyFolder(@PrimaryKey val name: String)
 
+/** 一道错题。复习状态同时保存两套算法的数据，切换算法时不会丢进度。 */
 @Entity(tableName = "mistakes")
 data class Mistake(
-    @androidx.room.ColumnInfo(defaultValue = "''") val folder: String = "",
-    @androidx.room.ColumnInfo(defaultValue = "''") val topic: String = "",
-    @androidx.room.ColumnInfo(defaultValue = "''") val question: String = "",
+    @ColumnInfo(defaultValue = "''") val folder: String = "",
+    @ColumnInfo(defaultValue = "''") val topic: String = "",
+    @ColumnInfo(defaultValue = "''") val question: String = "",
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val subject: String,
     /** 图片文件名，用 | 分隔，文件在 filesDir/images/ */
@@ -55,6 +59,8 @@ data class Mistake(
     val smReps: Int = 0,
     val smInterval: Double = 0.0,
     val smEase: Double = 2.5,
+    /** 星标：重点难点题标记 */
+    @ColumnInfo(defaultValue = "0") val starred: Boolean = false,
 )
 
 fun Mistake.imageNames(): List<String> = images.split('|').filter { it.isNotBlank() }
@@ -109,6 +115,7 @@ interface TodoDao {
     @Insert suspend fun insert(t: Todo): Long
     @Update suspend fun update(t: Todo)
     @Query("DELETE FROM todos WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM todos WHERE done = 1") suspend fun clearCompleted()
 
     /** 今天的 + 以前没做完的（自动顺延） */
     @Query("SELECT * FROM todos WHERE day = :today OR (done = 0 AND day < :today) ORDER BY done, createdAt")
@@ -117,21 +124,75 @@ interface TodoDao {
 
 @Dao
 interface MistakeDao {
-    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE) suspend fun addFolder(folder: StudyFolder): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addFolder(folder: StudyFolder): Long
     @Query("SELECT name FROM folders ORDER BY name") fun folders(): Flow<List<String>>
+    @Query("DELETE FROM folders WHERE name = :name") suspend fun deleteFolderRow(name: String)
+    @Query("UPDATE mistakes SET folder = :newName WHERE folder = :oldName") suspend fun updateMistakeFolder(oldName: String, newName: String)
+
+    @Transaction
+    suspend fun renameFolder(oldName: String, newName: String) {
+        if (oldName == newName || newName.isBlank()) return
+        addFolder(StudyFolder(newName))
+        updateMistakeFolder(oldName, newName)
+        deleteFolderRow(oldName)
+    }
+
+    @Transaction
+    suspend fun deleteFolder(name: String) {
+        updateMistakeFolder(name, "")
+        deleteFolderRow(name)
+    }
+
     @Query("UPDATE mistakes SET folder = :folder WHERE id IN (:ids)") suspend fun moveChunk(ids: List<Long>, folder: String)
-    @androidx.room.Transaction
+
+    @Transaction
     suspend fun moveToFolder(ids: List<Long>, folder: String) {
         ids.chunked(500).forEach { moveChunk(it, folder) }
     }
+
+    @Query("UPDATE mistakes SET starred = :starred WHERE id = :id")
+    suspend fun setStarred(id: Long, starred: Boolean)
+
+    @Query("UPDATE mistakes SET starred = :starred WHERE id IN (:ids)")
+    suspend fun setStarredChunk(ids: List<Long>, starred: Boolean)
+
+    @Transaction
+    suspend fun setStarredBatch(ids: List<Long>, starred: Boolean) {
+        ids.chunked(500).forEach { setStarredChunk(it, starred) }
+    }
+
     @Insert suspend fun insert(m: Mistake): Long
     @Update suspend fun update(m: Mistake)
     @Query("DELETE FROM mistakes WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM review_logs WHERE mistakeId = :id") suspend fun deleteLogs(id: Long)
+
+    @Transaction
+    suspend fun deleteWithLogs(id: Long) {
+        deleteLogs(id)
+        delete(id)
+    }
+
+    @Query("DELETE FROM mistakes WHERE id IN (:ids)") suspend fun deleteChunk(ids: List<Long>)
+    @Query("DELETE FROM review_logs WHERE mistakeId IN (:ids)") suspend fun deleteLogsChunk(ids: List<Long>)
+
+    @Transaction
+    suspend fun deleteBatchWithLogs(ids: List<Long>) {
+        ids.chunked(500).forEach {
+            deleteLogsChunk(it)
+            deleteChunk(it)
+        }
+    }
 
     @Query("SELECT * FROM mistakes WHERE id = :id") fun observe(id: Long): Flow<Mistake?>
     @Query("SELECT * FROM mistakes WHERE id = :id") suspend fun get(id: Long): Mistake?
 
     @Query("SELECT * FROM mistakes ORDER BY createdAt DESC") fun observeAll(): Flow<List<Mistake>>
+
+    @Query("SELECT * FROM mistakes WHERE starred = 1 ORDER BY createdAt DESC")
+    fun observeStarred(): Flow<List<Mistake>>
+
+    @Query("SELECT * FROM mistakes WHERE starred = 1 ORDER BY mastered ASC, nextReviewAt ASC, createdAt DESC")
+    suspend fun allStarred(): List<Mistake>
 
     @Query("SELECT * FROM mistakes WHERE careless = 1 ORDER BY createdAt DESC")
     fun observeCareless(): Flow<List<Mistake>>
@@ -141,7 +202,7 @@ interface MistakeDao {
 
     @Query(
         "SELECT * FROM mistakes WHERE mastered = 0 AND inReview = 1 " +
-            "AND nextReviewAt IS NOT NULL AND nextReviewAt <= :now ORDER BY nextReviewAt"
+            "AND nextReviewAt IS NOT NULL AND nextReviewAt <= :now ORDER BY starred DESC, nextReviewAt ASC"
     )
     suspend fun due(now: Long): List<Mistake>
 
@@ -156,6 +217,7 @@ interface MistakeDao {
 
     @Insert suspend fun insertLog(l: ReviewLog)
     @Query("SELECT * FROM review_logs WHERE reviewedAt >= :since") fun weeklyLogs(since: Long): Flow<List<ReviewLog>>
+    @Query("SELECT reviewedAt FROM review_logs WHERE reviewedAt >= :since") fun reviewTimestampsSince(since: Long): Flow<List<Long>>
     @Insert suspend fun insertBatch(rows: List<Mistake>)
 
     @Query("SELECT * FROM review_logs WHERE mistakeId = :id ORDER BY reviewedAt DESC")
@@ -182,7 +244,7 @@ interface FocusDao {
 
 @Database(
     entities = [Mistake::class, ReviewLog::class, FocusSession::class, UnlockLog::class, Todo::class, StudyFolder::class],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -202,19 +264,31 @@ abstract class AppDatabase : RoomDatabase() {
                 )
             }
         }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE mistakes ADD COLUMN topic TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE mistakes ADD COLUMN question TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS folders (name TEXT NOT NULL PRIMARY KEY)")
+                db.execSQL("ALTER TABLE mistakes ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** v4 → v5：错题增加星标字段 */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE mistakes ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(ctx.applicationContext, AppDatabase::class.java, "brick.db")
-                .addMigrations(MIGRATION_1_2, object : Migration(2, 3) {
-                    override fun migrate(db: SupportSQLiteDatabase) {
-                        db.execSQL("ALTER TABLE mistakes ADD COLUMN topic TEXT NOT NULL DEFAULT ''")
-                        db.execSQL("ALTER TABLE mistakes ADD COLUMN question TEXT NOT NULL DEFAULT ''")
-                    }
-                }, object : Migration(3, 4) {
-                    override fun migrate(db: SupportSQLiteDatabase) {
-                        db.execSQL("CREATE TABLE folders (name TEXT NOT NULL PRIMARY KEY)")
-                        db.execSQL("ALTER TABLE mistakes ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
-                    }
-                })
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build().also { instance = it }
         }
     }

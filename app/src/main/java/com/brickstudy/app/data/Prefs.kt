@@ -118,6 +118,30 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("animatedScene", true)
         set(v) = sp.edit().putBoolean("animatedScene", v).apply()
 
+    /** 是否启用多轮番茄钟模式 */
+    var pomodoroEnabled: Boolean
+        get() = sp.getBoolean("pomodoroEnabled", false)
+        set(v) = sp.edit().putBoolean("pomodoroEnabled", v).apply()
+
+    /** 错题本排序偏好：DUE / STARRED / NEWEST / LEAST_REVIEWED */
+    var mistakeSort: String
+        get() = sp.getString("mistakeSort", "DUE") ?: "DUE"
+        set(v) = sp.edit().putString("mistakeSort", v).apply()
+
+    /** 自习鼓励文案历史记录（防重复轮换） */
+    var recentQuoteIds: List<String>
+        get() = (sp.getString("recentQuoteIds", "") ?: "").split(',').filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("recentQuoteIds", v.takeLast(60).joinToString(",")).apply()
+
+    /** 是否在本机记住 AI API Key */
+    var rememberApiKey: Boolean
+        get() = sp.getBoolean("rememberApiKey", false)
+        set(v) = sp.edit().putBoolean("rememberApiKey", v).apply()
+
+    var savedApiKey: String
+        get() = sp.getString("savedApiKey", "") ?: ""
+        set(v) = sp.edit().putString("savedApiKey", v).apply()
+
     // ---------- 每日额度 ----------
     private fun today(): String = SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())
 

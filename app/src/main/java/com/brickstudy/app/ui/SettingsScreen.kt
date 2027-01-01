@@ -16,17 +16,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,11 +50,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.navigation.NavHostController
-import com.brickstudy.app.ai.AiRegistry
+import com.brickstudy.app.ai.VisionProvider
 import com.brickstudy.app.data.AppDatabase
 import com.brickstudy.app.data.Prefs
 import com.brickstudy.app.data.SessionStore
@@ -58,6 +63,7 @@ import com.brickstudy.app.focus.Lockdown
 import com.brickstudy.app.focus.RootShell
 import com.brickstudy.app.review.ReviewReminder
 import com.brickstudy.app.review.Scheduler
+import com.brickstudy.app.ui.theme.CheckGreen
 import com.brickstudy.app.ui.theme.RedPen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,7 +80,6 @@ fun SettingsScreen(nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs(ctx) }
     val locked = remember { SessionStore(ctx).active }
-    // 改设置后触发重组
     var tick by remember { mutableIntStateOf(0) }
     fun bump() { tick++ }
     var message by remember { mutableStateOf("") }
@@ -82,172 +87,288 @@ fun SettingsScreen(nav: NavHostController) {
     LaunchedEffect(Unit) { rooted = withContext(Dispatchers.IO) { RootShell.isRooted(force = true) } }
 
     Screen(title = "设置", onBack = { nav.popBackStack() }) { pad ->
-        val version = tick  // 读一下，改设置时这一页会刷新
+        @Suppress("UNUSED_VARIABLE")
+        val version = tick
         Column(
-            Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
+            Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (locked) {
-                Text("自习进行中，自习室相关设置已锁定。", color = RedPen, modifier = Modifier.padding(top = 8.dp))
+                SurfaceCard(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                    borderColor = RedPen.copy(alpha = 0.35f),
+                    padding = 12.dp,
+                ) {
+                    Text("自习进行中，自习室管控相关设置已锁定。", color = RedPen, fontSize = 13.5.sp)
+                }
             }
             if (message.isNotEmpty()) {
-                Text(message, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+                SurfaceCard(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
+                    padding = 12.dp,
+                ) {
+                    Text(message, color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 13.5.sp)
+                }
             }
 
-            // ———— 复习 ————
-            SectionTitle("复习算法")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("EB" to "固定艾宾浩斯", "SM2" to "自适应").forEach { (key, name) ->
-                    FilterChip(
-                        selected = prefs.algorithm == key,
-                        onClick = {
-                            if (prefs.algorithm != key) {
-                                prefs.algorithm = key
-                                bump()
-                                scope.launch {
-                                    val n = withContext(Dispatchers.IO) {
-                                        val dao = AppDatabase.get(ctx).mistakes()
-                                        val list = dao.allUnmastered()
-                                        list.forEach { dao.update(Scheduler.recompute(it, key)) }
-                                        list.size
+            // ———— 复习设置 ————
+            SurfaceCard {
+                Text("复习算法与提醒", fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp)
+                Gap(10.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("EB" to "固定艾宾浩斯", "SM2" to "SM-2 自适应").forEach { (key, name) ->
+                        FilterChip(
+                            selected = prefs.algorithm == key,
+                            onClick = {
+                                if (prefs.algorithm != key) {
+                                    prefs.algorithm = key
+                                    bump()
+                                    scope.launch {
+                                        val n = withContext(Dispatchers.IO) {
+                                            val dao = AppDatabase.get(ctx).mistakes()
+                                            val list = dao.allUnmastered()
+                                            list.forEach { dao.update(Scheduler.recompute(it, key)) }
+                                            list.size
+                                        }
+                                        message = "已切换算法，重新安排了 $n 道未掌握错题的复习时间"
                                     }
-                                    message = "已切换，重新安排了 $n 道题的复习时间"
                                 }
-                            }
+                            },
+                            label = { Text(name) },
+                        )
+                    }
+                }
+                Text(
+                    if (prefs.algorithm == "EB") "按 1、2、4、7、15、30 天固定间隔推送，选「忘了」会从第一轮重来。"
+                    else "根据每次评分动态拉长或缩短间隔，越熟练的题推得越远。",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Gap(8.dp)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingRow("每天复习提醒", "%02d:%02d".format(prefs.reminderHour, prefs.reminderMinute)) {
+                    TimePickerDialog(ctx, { _, h, m ->
+                        prefs.reminderHour = h; prefs.reminderMinute = m
+                        ReviewReminder.schedule(ctx); bump()
+                    }, prefs.reminderHour, prefs.reminderMinute, true).show()
+                }
+                if (Build.VERSION.SDK_INT >= 31 &&
+                    !ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+                ) {
+                    TextButton(onClick = {
+                        runCatching {
+                            ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")))
+                        }
+                    }) { Text("提醒可能不准时：去开启「闹钟和提醒」权限") }
+                }
+            }
+
+            // ———— 科目与考试倒计时 ————
+            SurfaceCard {
+                Text("科目与考试倒计时", fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp)
+                Gap(8.dp)
+                var newSubject by remember { mutableStateOf("") }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    prefs.subjects.forEach { s ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { if (prefs.subjects.size > 1) { prefs.subjects = prefs.subjects - s; bump() } },
+                            label = { Text("$s ×", fontSize = 13.sp) },
+                        )
+                    }
+                }
+                Gap(6.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        newSubject, { newSubject = it }, Modifier.weight(1f),
+                        singleLine = true, shape = RoundedCornerShape(12.dp),
+                        placeholder = { Text("添加自定义科目") },
+                    )
+                    TextButton(onClick = {
+                        val s = newSubject.trim()
+                        if (s.isNotEmpty() && s !in prefs.subjects && !s.contains('|')) {
+                            prefs.subjects = prefs.subjects + s; newSubject = ""; bump()
+                        }
+                    }) { Text("添加") }
+                }
+
+                Gap(12.dp)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Gap(12.dp)
+
+                var examName by remember { mutableStateOf(prefs.examName) }
+                OutlinedTextField(
+                    examName, { examName = it; prefs.examName = it.trim() }, Modifier.fillMaxWidth(),
+                    singleLine = true, shape = RoundedCornerShape(12.dp),
+                    label = { Text("目标考试名称（例如：高考 / 考研 / 期末考）") },
+                )
+                SettingRow(
+                    "目标考试日期",
+                    if (prefs.examDate > 0) SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(Date(prefs.examDate)) else "未设置",
+                ) {
+                    val c = Calendar.getInstance().apply { if (prefs.examDate > 0) timeInMillis = prefs.examDate }
+                    DatePickerDialog(ctx, { _, y, mo, d ->
+                        prefs.examDate = Calendar.getInstance().apply {
+                            set(y, mo, d, 9, 0, 0); set(Calendar.MILLISECOND, 0)
+                        }.timeInMillis
+                        bump()
+                    }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
+                }
+                if (prefs.examDate > 0 || prefs.examName.isNotBlank()) {
+                    TextButton(onClick = {
+                        prefs.examDate = 0L; prefs.examName = ""; examName = ""; bump()
+                    }) { Text("清除考试倒计时", color = RedPen, fontSize = 13.sp) }
+                }
+            }
+
+            // ———— 自习室与黑砖控制 ————
+            SurfaceCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("自习室与黑砖控制", fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp, modifier = Modifier.weight(1f))
+                    TagPill(
+                        text = when (rooted) {
+                            null -> "检测中…"
+                            true -> "Root 已授权"
+                            false -> "未获 Root"
                         },
-                        label = { Text(name) }
+                        containerColor = if (rooted == true) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (rooted == true) CheckGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-            Text(
-                if (prefs.algorithm == "EB") "按 1、2、4、7、15、30 天的间隔复习，选「忘了」会从头开始。"
-                else "根据每次「忘了/模糊/记得/很熟」自动拉长或缩短间隔，越熟隔得越久。",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp)
-            )
-
-            SettingRow("每天提醒时间", "%02d:%02d".format(prefs.reminderHour, prefs.reminderMinute)) {
-                TimePickerDialog(ctx, { _, h, m ->
-                    prefs.reminderHour = h; prefs.reminderMinute = m
-                    ReviewReminder.schedule(ctx); bump()
-                }, prefs.reminderHour, prefs.reminderMinute, true).show()
-            }
-            if (Build.VERSION.SDK_INT >= 31 &&
-                !ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
-            ) {
-                TextButton(onClick = {
-                    runCatching {
-                        ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}")))
-                    }
-                }) { Text("提醒可能不准时：去开启「闹钟和提醒」权限") }
-            }
-
-            SectionTitle("科目")
-            var newSubject by remember { mutableStateOf("") }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                prefs.subjects.forEach { s ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { if (prefs.subjects.size > 1) { prefs.subjects = prefs.subjects - s; bump() } },
-                        label = { Text("$s ×") }
+                if (rooted == false) {
+                    Text(
+                        "如需启用强制锁屏黑砖模式，请在 Root 管理器中为「黑砖自习室」授权后重新检测。",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
+                    Gap(6.dp)
+                    OutlinedButton(onClick = {
+                        rooted = null
+                        scope.launch { rooted = withContext(Dispatchers.IO) { RootShell.isRooted(force = true) } }
+                    }) { Text("重新检测 Root 授权") }
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(newSubject, { newSubject = it }, Modifier.weight(1f),
-                    singleLine = true, placeholder = { Text("添加科目") })
-                TextButton(onClick = {
-                    val s = newSubject.trim()
-                    if (s.isNotEmpty() && s !in prefs.subjects && !s.contains('|')) {
-                        prefs.subjects = prefs.subjects + s; newSubject = ""; bump()
+                Gap(8.dp)
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("黑砖锁屏模式", fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+                        Text(
+                            "自习时锁定白名单以外的应用并屏蔽通知",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                }) { Text("添加") }
-            }
-
-            SectionTitle("考试倒计时")
-            var examName by remember { mutableStateOf(prefs.examName) }
-            OutlinedTextField(examName, { examName = it; prefs.examName = it.trim() }, Modifier.fillMaxWidth(),
-                singleLine = true, label = { Text("考试名称，例如 高考") })
-            SettingRow(
-                "考试日期",
-                if (prefs.examDate > 0) SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(Date(prefs.examDate)) else "未设置"
-            ) {
-                val c = Calendar.getInstance().apply { if (prefs.examDate > 0) timeInMillis = prefs.examDate }
-                DatePickerDialog(ctx, { _, y, mo, d ->
-                    prefs.examDate = Calendar.getInstance().apply {
-                        set(y, mo, d, 9, 0, 0); set(Calendar.MILLISECOND, 0)
-                    }.timeInMillis
-                    bump()
-                }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
-            }
-
-            // ———— 自习室 ————
-            SectionTitle("自习室")
-            Text(
-                when (rooted) {
-                    null -> "正在检查 Root……"
-                    true -> "Root 已授权"
-                    false -> "请在 SukiSU 管理器的超级用户列表中为「黑砖自习室」授权，再点重新检测。"
-                },
-                fontSize = 14.sp
-            )
-            if (rooted == false) OutlinedButton(onClick = {
-                rooted = null
-                scope.launch { rooted = withContext(Dispatchers.IO) { RootShell.isRooted(force = true) } }
-            }) { Text("重新检测 Root 授权") }
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("黑砖模式", fontWeight = FontWeight.Medium)
-                    Text("自习时锁定白名单以外的所有应用、屏蔽通知", fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Switch(prefs.rootLockdown, { prefs.rootLockdown = it; bump() }, enabled = !locked)
                 }
-                Switch(prefs.rootLockdown, { prefs.rootLockdown = it; bump() }, enabled = !locked)
-            }
-            SettingRow("白名单应用", "${prefs.whitelist.size} 个", enabled = !locked) { nav.navigate("whitelist") }
-            Stepper("每天解锁额度", prefs.dailyUnlockQuota, 0..10, enabled = !locked, unit = " 次") {
-                prefs.dailyUnlockQuota = it; bump()
-            }
-            Stepper("每天暂停次数", prefs.dailyPauseQuota, 0..10, enabled = !locked, unit = " 次") {
-                prefs.dailyPauseQuota = it; bump()
-            }
-            Stepper("每次暂停时长", prefs.pauseMinutes, 1..30, enabled = !locked, unit = " 分") {
-                prefs.pauseMinutes = it; bump()
-            }
-            Stepper("解锁问题至少写", prefs.reflectMinChars, 0..60, enabled = !locked, unit = " 字") {
-                prefs.reflectMinChars = it; bump()
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("开始前展示最近的低级错误", Modifier.weight(1f))
-                Switch(prefs.showCarelessBeforeFocus, { prefs.showCarelessBeforeFocus = it; bump() })
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingRow("白名单应用", "${prefs.whitelist.size} 个", enabled = !locked) { nav.navigate("whitelist") }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Gap(4.dp)
+                Stepper("每天解锁额度", prefs.dailyUnlockQuota, 0..10, enabled = !locked, unit = " 次") {
+                    prefs.dailyUnlockQuota = it; bump()
+                }
+                Stepper("每天暂停次数", prefs.dailyPauseQuota, 0..10, enabled = !locked, unit = " 次") {
+                    prefs.dailyPauseQuota = it; bump()
+                }
+                Stepper("每次暂停时长", prefs.pauseMinutes, 1..30, enabled = !locked, unit = " 分") {
+                    prefs.pauseMinutes = it; bump()
+                }
+                Stepper("解锁反思最少字数", prefs.reflectMinChars, 0..60, enabled = !locked, unit = " 字") {
+                    prefs.reflectMinChars = it; bump()
+                }
+                Gap(4.dp)
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("开始自习前展示最近低级错误", Modifier.weight(1f), fontSize = 14.5.sp)
+                    Switch(prefs.showCarelessBeforeFocus, { prefs.showCarelessBeforeFocus = it; bump() })
+                }
+                Gap(8.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = rooted == true, onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { Lockdown.grantSelf(ctx) }
+                            message = Lockdown.grantDescription()
+                        }
+                    }) { Text("一键授权（Root）") }
+                    OutlinedButton(enabled = rooted == true && !locked, onClick = {
+                        scope.launch {
+                            message = withContext(Dispatchers.IO) { Lockdown.restore(ctx) }
+                        }
+                    }) { Text("强制恢复所有应用") }
+                }
+                Text(
+                    "如果自习异常结束后有应用仍打不开，点「强制恢复所有应用」。",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
 
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedButton(enabled = rooted == true, onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { Lockdown.grantSelf(ctx) }
-                        message = Lockdown.grantDescription()
+            // ———— AI 要点总结 ————
+            SurfaceCard {
+                Text("AI 识图与变式练习", fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp)
+                Gap(8.dp)
+                var token by remember { mutableStateOf(VisionProvider.token) }
+                var rememberKey by remember { mutableStateOf(prefs.rememberApiKey) }
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = {
+                        token = it
+                        val trimmed = it.trim()
+                        VisionProvider.token = trimmed
+                        if (rememberKey) prefs.savedApiKey = trimmed
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    label = { Text("MiniMax 国内站 API Key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                Gap(8.dp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("在本机记住 API Key", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (rememberKey) "已保存在本机私有存储，下次打开无需重填" else "关闭状态：仅本次打开期间有效，退出后清除",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                }) { Text("一键授权（Root）") }
-                OutlinedButton(enabled = rooted == true && !locked, onClick = {
-                    scope.launch {
-                        message = withContext(Dispatchers.IO) { Lockdown.restore(ctx) }
-                    }
-                }) { Text("强制恢复所有应用") }
+                    Switch(rememberKey, {
+                        rememberKey = it
+                        prefs.rememberApiKey = it
+                        prefs.savedApiKey = if (it) token.trim() else ""
+                    })
+                }
+                Text(
+                    "使用 AI 要点提炼、整页切题或生成同类变式时，所选题目会发送给 MiniMax。",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
-            Text("如果自习结束后有应用仍然打不开，点「强制恢复所有应用」。",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp))
 
-            SectionTitle("AI 要点总结")
-            var token by remember { mutableStateOf(com.brickstudy.app.ai.VisionProvider.token) }
-            androidx.compose.material3.OutlinedTextField(value = token, onValueChange = {
-                token = it
-                com.brickstudy.app.ai.VisionProvider.token = it.trim()
-            }, singleLine = true, label = { Text("MiniMax 国内站 API Key") },
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-            Text("密钥仅在本次打开应用期间有效。使用分析、切题或变式时，所选题目会发送给 MiniMax。", fontSize = 14.sp)
-            Box(Modifier.padding(bottom = 40.dp))
+            // ———— 关于 ————
+            SurfaceCard(padding = 14.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("黑砖自习室 · BrickStudy", fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text("v1.1.0", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(
+                    "错题遗忘曲线复习 + 沉浸倒计时自习室",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+
+            Spacer(Modifier.height(28.dp))
         }
     }
 }
@@ -255,11 +376,11 @@ fun SettingsScreen(nav: NavHostController) {
 @Composable
 private fun SettingRow(title: String, value: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, Modifier.weight(1f))
-        Text(value, color = MaterialTheme.colorScheme.primary)
+        Text(title, Modifier.weight(1f), fontSize = 14.5.sp)
+        Text(value, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -282,8 +403,11 @@ fun WhitelistScreen(nav: NavHostController) {
             Lockdown.launchablePackages(ctx).filter { it != ctx.packageName }.mapNotNull { p ->
                 runCatching {
                     val ai = pm.getApplicationInfo(p, 0)
-                    AppItem(p, pm.getApplicationLabel(ai).toString(),
-                        runCatching { pm.getApplicationIcon(ai).toBitmap(72, 72) }.getOrNull())
+                    AppItem(
+                        p,
+                        pm.getApplicationLabel(ai).toString(),
+                        runCatching { pm.getApplicationIcon(ai).toBitmap(72, 72) }.getOrNull(),
+                    )
                 }.getOrNull()
             }.sortedWith(compareBy({ it.pkg !in prefs.whitelist }, { it.label }))
         }
@@ -294,30 +418,40 @@ fun WhitelistScreen(nav: NavHostController) {
             Text(
                 "自习时只有勾选的应用能打开。拨号、输入法和系统必需组件会自动放行。" +
                     "建议勾选相机（自习时拍错题要用）、词典、网课等学习应用。不要勾选设置和应用商店。",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (locked) Text("自习进行中，不能修改。", color = RedPen, modifier = Modifier.padding(top = 4.dp))
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                singleLine = true, placeholder = { Text("搜索应用") })
+            OutlinedTextField(
+                query, { query = it },
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                singleLine = true, shape = RoundedCornerShape(12.dp),
+                placeholder = { Text("搜索应用名称或包名") },
+            )
             val list = apps
             if (list == null) {
-                Text("正在读取应用列表……")
+                Text("正在读取应用列表……", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyColumn {
-                    items(list.filter { query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true) },
-                        key = { it.pkg }) { a ->
+                    items(
+                        list.filter { query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true) },
+                        key = { it.pkg },
+                    ) { a ->
                         val checked = a.pkg in selected
                         Row(
-                            Modifier.fillMaxWidth().clickable(enabled = !locked) {
-                                selected = if (checked) selected - a.pkg else selected + a.pkg
-                                prefs.whitelist = selected
-                            }.padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !locked) {
+                                    selected = if (checked) selected - a.pkg else selected + a.pkg
+                                    prefs.whitelist = selected
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (a.icon != null) Image(a.icon.asImageBitmap(), null, Modifier.size(36.dp))
                             else Box(Modifier.size(36.dp))
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(a.label)
+                                Text(a.label, fontSize = 14.5.sp)
                                 Text(a.pkg, fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
                             }
                             Checkbox(checked, null, enabled = !locked)

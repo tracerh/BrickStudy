@@ -92,6 +92,16 @@ object Scheduler {
         return m.copy(nextReviewAt = next?.let { maxOf(it, dayStart(now, 0)) })
     }
 
+    /** 预览打某个分后，下次大概多久再复习（给按钮副标题用） */
+    fun previewIntervalLabel(m: Mistake, rating: Int, algorithm: String, now: Long = System.currentTimeMillis()): String {
+        val next = review(m, rating, algorithm, now).nextReviewAt ?: return "已结轮"
+        val days = ((next - dayStart(now, 0)) / DAY).toInt().coerceAtLeast(1)
+        return when {
+            days <= 1 -> "明天"
+            else -> "${days}天后"
+        }
+    }
+
     /** 给 UI 用的状态描述 */
     fun describe(m: Mistake, now: Long = System.currentTimeMillis()): String = when {
         m.mastered -> "已掌握"
