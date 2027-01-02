@@ -368,12 +368,80 @@ fun SettingsScreen(nav: NavHostController) {
                 )
             }
 
-            // ———— AI 要点总结 ————
+            // ———— 通用 AI 接口（OpenAI 兼容） ————
             SurfaceCard {
-                Text("AI 识图与变式练习", fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp)
+                Text("AI 识图与变式练习（通用接口）", fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp)
+                Text(
+                    "兼容所有 OpenAI 格式接口（/v1/chat/completions），请选用支持识图的多模态模型。",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
                 Gap(8.dp)
+                var baseUrl by remember { mutableStateOf(prefs.aiBaseUrl) }
+                var model by remember { mutableStateOf(prefs.aiModel) }
                 var token by remember { mutableStateOf(VisionProvider.token) }
                 var rememberKey by remember { mutableStateOf(prefs.rememberApiKey) }
+                var testing by remember { mutableStateOf(false) }
+                var testResult by remember { mutableStateOf("") }
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VisionProvider.PRESETS.forEach { preset ->
+                        FilterChip(
+                            selected = baseUrl.trim().equals(preset.baseUrl, true),
+                            onClick = {
+                                baseUrl = preset.baseUrl
+                                model = preset.model
+                                prefs.aiBaseUrl = preset.baseUrl
+                                prefs.aiModel = preset.model
+                                VisionProvider.baseUrl = preset.baseUrl
+                                VisionProvider.model = preset.model
+                                testResult = ""
+                            },
+                            label = { Text(preset.label, fontSize = 12.5.sp) },
+                        )
+                    }
+                }
+                Gap(8.dp)
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = {
+                        baseUrl = it
+                        val trimmed = it.trim()
+                        prefs.aiBaseUrl = trimmed
+                        VisionProvider.baseUrl = trimmed
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    label = { Text("接口地址（Base URL）") },
+                    placeholder = { Text("例如 https://api.openai.com/v1") },
+                )
+                val resolved = remember(baseUrl) { VisionProvider.resolveEndpoint(baseUrl) }
+                if (resolved.isNotBlank()) {
+                    Text(
+                        "请求地址：$resolved",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 3.dp, start = 4.dp),
+                    )
+                }
+                Gap(8.dp)
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = {
+                        model = it
+                        val trimmed = it.trim()
+                        prefs.aiModel = trimmed
+                        VisionProvider.model = trimmed
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    label = { Text("模型名称（Model）") },
+                    placeholder = { Text("例如 gpt-4o-mini / qwen-vl-plus / gemini-2.5-flash") },
+                )
+                Gap(8.dp)
                 OutlinedTextField(
                     value = token,
                     onValueChange = {
@@ -385,7 +453,7 @@ fun SettingsScreen(nav: NavHostController) {
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
-                    label = { Text("MiniMax 国内站 API Key") },
+                    label = { Text("API Key") },
                     visualTransformation = PasswordVisualTransformation(),
                 )
                 Gap(8.dp)
@@ -404,11 +472,37 @@ fun SettingsScreen(nav: NavHostController) {
                         prefs.savedApiKey = if (it) token.trim() else ""
                     })
                 }
+                Gap(6.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        enabled = !testing && VisionProvider.available,
+                        onClick = {
+                            testing = true
+                            testResult = ""
+                            scope.launch {
+                                val r = VisionProvider.testConnection()
+                                testResult = r.fold(
+                                    onSuccess = { "✓ 连接成功（$model）" },
+                                    onFailure = { "✗ ${it.message ?: "连接失败"}" },
+                                )
+                                testing = false
+                            }
+                        },
+                    ) { Text(if (testing) "测试中…" else "测试接口连接") }
+                }
+                if (testResult.isNotBlank()) {
+                    Text(
+                        testResult,
+                        fontSize = 12.5.sp,
+                        color = if (testResult.startsWith("✓")) CheckGreen else RedPen,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
                 Text(
-                    "使用 AI 要点提炼、整页切题或生成同类变式时，所选题目会发送给 MiniMax。",
+                    "使用 AI 要点提炼、整页切题或生成同类变式时，所选题目会发送到你配置的接口地址。",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 6.dp),
                 )
             }
 
@@ -416,7 +510,7 @@ fun SettingsScreen(nav: NavHostController) {
             SurfaceCard(padding = 14.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("黑砖自习室 · BrickStudy", fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Text("v1.2.0", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("v1.2.1", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
                     "错题遗忘曲线复习 + 横屏倒计时自习室（Root 黑砖 / 无 Root 强效守护）",

@@ -21,6 +21,8 @@ class BrickApp : Application() {
     override fun onCreate() {
         super.onCreate()
         val prefs = Prefs(this)
+        VisionProvider.baseUrl = prefs.aiBaseUrl
+        VisionProvider.model = prefs.aiModel
         if (prefs.rememberApiKey && prefs.savedApiKey.isNotBlank()) {
             VisionProvider.token = prefs.savedApiKey
         }

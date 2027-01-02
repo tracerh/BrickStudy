@@ -8,7 +8,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+"/>
   <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin + Compose"/>
-  <img src="https://img.shields.io/badge/Release-v1.2.0-F0B54A?style=flat-square" alt="Release v1.2.0"/>
+  <img src="https://img.shields.io/badge/Release-v1.2.1-F0B54A?style=flat-square" alt="Release v1.2.1"/>
   <img src="https://img.shields.io/badge/Root-Optional-1F5D63?style=flat-square" alt="Root Optional"/>
 </p>
 
@@ -202,12 +202,12 @@
 
 ## AI 识图、整页切题与变式练习配置
 
-App 内置 MiniMax 多模态视觉能力（完全可选，不填密钥不影响任何离线功能）：
+App 内置**通用 OpenAI 兼容多模态接口**（`/v1/chat/completions`），完全可选，不配置密钥不影响任何离线功能。支持 OpenAI、Gemini、阿里云百炼、硅基流动、智谱、OpenRouter、MiniMax 以及自建 One-API / New-API 等任意兼容中转站：
 
-1. 前往 MiniMax 开放平台国内站获取 API Key。
-2. 打开 **设置 → AI 识图与变式练习**，粘贴你的 API Key。
-   - 若不想每次重启 App 重填，可开启 **「在本机记住 API Key」**（仅保存在本机应用私有目录，不会上传到任何第三方服务器）。
-3. 配置完成后即可在以下场景使用：
+1. 打开 **设置 → AI 识图与变式练习（通用接口）**。
+2. 点选顶部的服务商快捷预设（或手动填写你的 **接口地址 Base URL** 与支持识图的 **模型名称 Model**）。
+3. 粘贴对应的 **API Key**，可按需开启 **「在本机记住 API Key」**（仅保存在本机应用私有目录），并点击 **「测试接口连接」** 验证可用性。
+4. 配置完成后即可在以下场景使用：
    - **录入/编辑错题页**：拍好订正题图后点 **「AI 识图提炼要点」**，自动提炼核心考点、易错点与下次提醒。
    - **整页拍照切题**：新建错题且仅导入 1 张整页试卷照片时，点 **「发送整页并识别各题」**，自动识别每道题的题干、知识点与位置边界，勾选后一键裁剪并分别入库。
    - **错题详情页**：点击 **「生成一道同类变式」**，按同知识点不同条件出一道新题自测，支持折叠查看答案与简析。

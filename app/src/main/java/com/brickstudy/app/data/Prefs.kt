@@ -142,6 +142,18 @@ class Prefs(ctx: Context) {
         get() = sp.getString("savedApiKey", "") ?: ""
         set(v) = sp.edit().putString("savedApiKey", v).apply()
 
+    /** 通用 OpenAI 兼容接口 Base URL */
+    var aiBaseUrl: String
+        get() = sp.getString("aiBaseUrl", com.brickstudy.app.ai.VisionProvider.DEFAULT_BASE_URL)
+            ?: com.brickstudy.app.ai.VisionProvider.DEFAULT_BASE_URL
+        set(v) = sp.edit().putString("aiBaseUrl", v).apply()
+
+    /** 通用接口模型名（需支持多模态识图） */
+    var aiModel: String
+        get() = sp.getString("aiModel", com.brickstudy.app.ai.VisionProvider.DEFAULT_MODEL)
+            ?: com.brickstudy.app.ai.VisionProvider.DEFAULT_MODEL
+        set(v) = sp.edit().putString("aiModel", v).apply()
+
     // ---------- 每日额度 ----------
     private fun today(): String = SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())
 
